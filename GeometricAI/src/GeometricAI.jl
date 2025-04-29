@@ -1,0 +1,23 @@
+# GeometricAI/src/GeometricAI.jl
+module GeometricAI
+# Core geometric algebra functionality
+include("core.jl")
+
+# Include submodules in the correct dependency order
+include("visualization/GeometricVisualization.jl")
+include("manifolds/GeometricManifolds.jl")
+include("manifolds/LieGroups.jl")
+include("neural/GeometricNeuralNetwork.jl")
+include("neural/GeometricBackprop.jl")
+include("neural/GeometricOptimizers.jl")
+
+# Export everything from core
+export Multivector, scalar, vector
+export geometric_product, wedge_product, inner_product
+export reverse, grade
+
+# Export submodules
+export GeometricVisualization, GeometricManifolds
+export GeometricNeuralNetwork, GeometricBackprop, GeometricOptimizers, LieGroups
+
+end # module
