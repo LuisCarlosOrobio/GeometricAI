@@ -916,7 +916,7 @@ function train_with_optimizer!(model::Vector{<:GeometricLayer},
         
         for (input, target) in zip(data, targets)
             # Forward pass
-            activations = [input]
+	    activations = Vector{Any}([input]) 
             x = input
             
             for layer in model
