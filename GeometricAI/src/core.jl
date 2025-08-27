@@ -1,4 +1,4 @@
-# Multivector structure - the fundamental building block
+# Fixed Multivector structure and operations
 struct Multivector{N}
     components::Vector{Float64}
     # Stores components for scalar, vectors, bivectors, etc.
@@ -131,7 +131,7 @@ function wedge_product(a::Multivector{N}, b::Multivector{N}) where N
     Multivector(N, result)
 end
 
-# Inner product - contraction
+# FIXED: Inner product - contraction (this was the buggy function!)
 function inner_product(a::Multivector{N}, b::Multivector{N}) where N
     result = zeros(2^N)
     
@@ -139,16 +139,43 @@ function inner_product(a::Multivector{N}, b::Multivector{N}) where N
         for j in 1:2^N
             idx_i, idx_j = i-1, j-1
             
-            # Only compute if one basis contains the other
-            if (idx_i & idx_j) == min(idx_i, idx_j)
-                sign = compute_sign(idx_i, idx_j)
-                result_idx = idx_i ⊻ idx_j + 1
-                result[result_idx] += sign * a.components[i] * b.components[j]
+            # Get grades (number of basis vectors)
+            grade_i = count_ones(idx_i)
+            grade_j = count_ones(idx_j)
+            
+            # FIXED: Proper inner product condition
+            # Inner product A·B is non-zero only when |grade_i - grade_j| = grade_result
+            # For the left contraction: A⌋B, we need grade_i ≤ grade_j
+            if grade_i <= grade_j
+                # Check if basis_i is contained in basis_j
+                if (idx_i & idx_j) == idx_i
+                    sign = compute_sign(idx_i, idx_j)
+                    result_idx = idx_j ⊻ idx_i + 1  # XOR to get the remaining basis
+                    result[result_idx] += sign * a.components[i] * b.components[j]
+                end
             end
         end
     end
     
     Multivector(N, result)
+end
+
+# Add a safe inner product specifically for distance calculations
+function magnitude_squared(mv::Multivector{N}) where N
+    # For a multivector A, |A|² = A * reverse(A), which gives a scalar
+    rev_mv = reverse(mv)
+    product = geometric_product(mv, rev_mv)
+    
+    # The result should be a scalar (first component)
+    scalar_part = product.components[1]
+    
+    # SAFETY: Ensure we always return a non-negative value for magnitude squared
+    return abs(scalar_part)
+end
+
+# Safe magnitude function
+function magnitude(mv::Multivector{N}) where N
+    return sqrt(magnitude_squared(mv))
 end
 
 # Reverse operation (important for rotations)
@@ -157,7 +184,7 @@ function reverse(mv::Multivector{N}) where N
     
     for i in 1:2^N
         grade = count_ones(i-1)
-        if grade * (grade - 1) / 2 % 2 == 1
+        if grade * (grade - 1) ÷ 2 % 2 == 1
             result[i] = -result[i]
         end
     end
@@ -205,5 +232,4 @@ end
 # Export the main types and functions
 export Multivector, scalar, vector
 export geometric_product, wedge_product, inner_product
-export reverse, grade
-
+export reverse, grade, magnitude, magnitude_squared

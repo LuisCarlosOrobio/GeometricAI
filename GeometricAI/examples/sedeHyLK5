@@ -1,0 +1,414 @@
+# =====================================================
+# UNIFIED VR-ML BACKEND - Core Structure & Imports
+# Combines CSV Data Visualization + VR Algorithm Building
+# Port: 8000 (Single unified service)
+# =====================================================
+
+using Sockets
+using HTTP
+using JSON3
+using GeometryBasics
+using Colors
+using LinearAlgebra
+using StaticArrays
+using Random
+using Dates
+using UUIDs
+
+# Import from GeometricAI library
+using GeometricAI
+using GeometricAI.GeometricManifolds
+using GeometricAI.GeometricNeuralNetwork
+using GeometricAI.GeometricVisualization
+using GeometricAI.LieGroups
+using GeometricAI.GeometricOptimizers
+using GeometricAI: Multivector, scalar, vector
+using GeometricAI: geometric_product, wedge_product, inner_product  
+using GeometricAI: reverse, grade
+using LinearAlgebra: norm, normalize, dot, cross
+using GeometricAI.GeometricNeuralNetwork: ManifoldLinearLayer, GeometricReLU, forward
+using GeometricAI.GeometricBackprop: backward, geometric_mse_loss, train!
+using GeometricAI.GeometricOptimizers: RiemannianAdamManifold, register_parameters!, update!
+
+# Add CSV utilities 
+using CSV
+using DataFrames
+using Statistics
+using MultivariateStats  # For PCA
+
+# =====================================================
+# UNIFIED CONSTANTS & SAFETY LIMITS
+# =====================================================
+
+# Geometric types
+const Point3f0 = Point3{Float32}
+
+# Safety limits for memory and processing
+const MAX_VERTICES_PER_MESH = 100000
+const MAX_INDICES_PER_MESH = 300000
+const MAX_MESHES = 100
+const MAX_BINARY_SIZE = 100 * 1024 * 1024  # 100MB limit
+const MAX_CSV_SIZE = 10 * 1024 * 1024      # 10MB CSV limit
+const MAX_CSV_ROWS = 10000                  # Maximum rows to process
+const MAX_CSV_COLS = 50                     # Maximum columns to process
+
+# VR Algorithm limits
+const MAX_HYPERPLANES = 20
+const MAX_SUPPORT_VECTORS = 1000
+const MAX_GESTURE_HISTORY = 1000
+
+# Visualization quality settings
+const DEFAULT_SPHERE_RESOLUTION = 12
+const DEFAULT_PLANE_GRID_SIZE = 10
+const DEFAULT_SPHERE_RADIUS = 0.03f0
+
+# =====================================================
+# UNIFIED DATA STRUCTURES
+# =====================================================
+
+"""
+VR Gesture data structure for capturing user interactions
+"""
+struct VRGesture
+    id::String
+    type::Symbol  # :hyperplane_cut, :margin_adjust, :support_vector_select, :kernel_shape, :data_sculpt
+    position::Vector{Float64}  # 3D position in VR space
+    orientation::Vector{Float64}  # Quaternion [x,y,z,w]
+    magnitude::Float64  # Gesture intensity/size
+    duration::Float64  # How long the gesture lasted
+    timestamp::Float64  # When it occurred
+    metadata::Dict{String, Any}  # Additional gesture-specific data
+end
+
+"""
+Unified state that tracks both data visualization and algorithm construction
+"""
+mutable struct UnifiedMLState
+    # === DATA VISUALIZATION STATE ===
+    # Original CSV data
+    raw_csv_data::DataFrame
+    csv_metadata::Dict{String, Any}
+    
+    # Processed geometric data
+    curve_points::Vector{Multivector{3}}
+    labels::Vector{Int}
+    class_names::Vector{String}
+    geometric_form::String
+    geometric_patterns::Dict{String, Any}
+    
+    # Data visualization meshes (the sculptable substrate)
+    data_meshes::Vector{Dict{String, Any}}
+    
+    # === ALGORITHM CONSTRUCTION STATE ===
+    algorithm_type::Symbol
+    
+    # Algorithm components built by gestures
+    hyperplanes::Vector{Dict{String, Any}}
+    support_vectors::Vector{Int}
+    margins::Vector{Float64}
+    kernel_params::Dict{String, Float64}
+    
+    # Algorithm visualization meshes (overlaid on data)
+    algorithm_meshes::Vector{Dict{String, Any}}
+    
+    # === CODE GENERATION STATE ===
+    algorithm_code::String
+    training_code::String
+    
+    # === TRAINING STATE ===
+    is_trained::Bool
+    accuracy::Float64
+    training_metrics::Dict{String, Any}
+    
+    # === INTERACTION STATE ===
+    gesture_history::Vector{VRGesture}
+    last_updated::Float64
+    
+    # === UNIFIED VISUALIZATION STATE ===
+    # Combined meshes for VR rendering (data + algorithm)
+    combined_meshes::Vector{Dict{String, Any}}
+    visualization_mode::String  # "data_only", "algorithm_only", "combined"
+end
+
+"""
+Initialize empty unified ML state
+"""
+function UnifiedMLState()
+    UnifiedMLState(
+        # Data visualization
+        DataFrame(),
+        Dict{String, Any}(),
+        Multivector{3}[],
+        Int[],
+        String[],
+        "point_cloud",
+        Dict{String, Any}(),
+        Dict{String, Any}[],
+        
+        # Algorithm construction
+        :geometric_curve_svm,
+        Dict{String, Any}[],
+        Int[],
+        Float64[],
+        Dict{String, Float64}(),
+        Dict{String, Any}[],
+        
+        # Code generation
+        "",
+        "",
+        
+        # Training
+        false,
+        0.0,
+        Dict{String, Any}(),
+        
+        # Interaction
+        VRGesture[],
+        time(),
+        
+        # Unified visualization
+        Dict{String, Any}[],
+        "data_only"
+    )
+end
+
+# Global unified state
+const ML_STATE = UnifiedMLState()
+
+# =====================================================
+# LOGGING & DEBUGGING UTILITIES
+# =====================================================
+
+"""
+Enhanced debug logging with timestamps and categories
+"""
+function log_debug(message::String, category::String = "GENERAL")
+    timestamp = Dates.format(now(), "HH:MM:SS.sss")
+    println("[$timestamp][$category] $message")
+end
+
+function log_error(message::String, error::Exception)
+    timestamp = Dates.format(now(), "HH:MM:SS.sss")
+    println("[$timestamp][ERROR] $message")
+    println("  Exception: $error")
+    println("  Stack trace:")
+    for (exc, bt) in Base.catch_stack()
+        showerror(stdout, exc, bt)
+        println()
+    end
+end
+
+function log_performance(operation::String, duration_ms::Float64, data_size::Int = 0)
+    timestamp = Dates.format(now(), "HH:MM:SS.sss")
+    if data_size > 0
+        println("[$timestamp][PERF] $operation: $(duration_ms)ms ($(data_size) items)")
+    else
+        println("[$timestamp][PERF] $operation: $(duration_ms)ms")
+    end
+end
+
+# =====================================================
+# SAFETY & VALIDATION UTILITIES
+# =====================================================
+
+"""
+Validate and clamp numerical values to prevent overflow
+"""
+function safe_clamp(value::Real, min_val::Real = -1000.0, max_val::Real = 1000.0)
+    if !isfinite(value)
+        return 0.0
+    end
+    return clamp(Float64(value), Float64(min_val), Float64(max_val))
+end
+
+"""
+Validate multivector before creating points
+"""
+function validate_multivector(mv::Multivector{N}) where N
+    for component in mv.components
+        if !isfinite(component)
+            log_debug("Invalid multivector component: $component", "VALIDATION")
+            return false
+        end
+        if abs(component) > 1000.0
+            log_debug("Multivector component out of bounds: $component", "VALIDATION")
+            return false
+        end
+    end
+    return true
+end
+
+"""
+Safe multivector creation with validation and fallback
+"""
+function safe_multivector_operation(operation::Function, args...)
+    try
+        return operation(args...)
+    catch e
+        log_debug("GA operation failed: $e, using GA identity", "GEOMETRIC")
+        return scalar(1.0, 3)  # Use GeometricAI scalar function
+    end
+end
+
+function safe_multivector_operation(operation::Function, args...)
+    try
+        return operation(args...)
+    catch e
+        log_debug("GA operation failed: $e, using GA identity", "GEOMETRIC")
+        return scalar(1.0, 3)  # Use GeometricAI scalar function
+    end
+end
+
+function safe_vector_with_ga_fallback(components::Vector{Float64})
+    try
+        # Clamp components to reasonable bounds
+        clamped_components = clamp.(components, -1000.0, 1000.0)
+        return vector(clamped_components)
+    catch e
+        log_debug("Vector creation failed, using zero vector: $e", "GEOMETRIC")
+        return vector(zeros(length(components)))
+    end
+end
+
+function safe_vector_with_ga_fallback(components::Vector{Float64})
+    try
+        # Clamp components to reasonable bounds
+        clamped_components = clamp.(components, -1000.0, 1000.0)
+        return vector(clamped_components)
+    catch e
+        log_debug("Vector creation failed, using zero vector: $e", "GEOMETRIC")
+        return vector(zeros(length(components)))
+    end
+end
+
+function safe_multivector_operation(operation::Function, args...)
+    try
+        return operation(args...)
+    catch e
+        log_debug("GA operation failed: $e, using GA identity", "GEOMETRIC")
+        return scalar(1.0, 3)  # Use GeometricAI scalar function
+    end
+end
+
+function safe_vector_with_ga_fallback(components::Vector{Float64})
+    try
+        # Clamp components to reasonable bounds
+        clamped_components = clamp.(components, -1000.0, 1000.0)
+        return vector(clamped_components)
+    catch e
+        log_debug("Vector creation failed, using zero vector: $e", "GEOMETRIC")
+        return vector(zeros(length(components)))
+    end
+end
+
+function safe_vector(components::Vector{Float64})
+    # Validate and clamp components
+    safe_components = Float64[]
+    for comp in components
+        push!(safe_components, safe_clamp(comp))
+    end
+    
+    try
+        # CORRECT: Use the vector() function from your GeometricAI module
+        mv = vector(safe_components)
+        if validate_multivector(mv)
+            return mv
+        else
+            log_debug("Multivector validation failed, using fallback", "VALIDATION")
+            # CORRECT: Return identity multivector
+            identity_components = zeros(8)
+            identity_components[1] = 1.0
+            return Multivector(3, identity_components)
+        end
+    catch e
+        log_error("Error creating multivector", e)
+        # CORRECT: Return identity multivector
+        identity_components = zeros(8)
+        identity_components[1] = 1.0
+        return Multivector(3, identity_components)
+    end
+end
+
+"""
+Validate mesh data before processing
+"""
+function validate_mesh_data(vertices::Vector, indices::Vector, colors::Vector)
+    # Check vertices
+    if length(vertices) > MAX_VERTICES_PER_MESH
+        log_debug("Too many vertices: $(length(vertices))", "VALIDATION")
+        return false
+    end
+    
+    # Check indices
+    if length(indices) * 3 > MAX_INDICES_PER_MESH
+        log_debug("Too many indices: $(length(indices) * 3)", "VALIDATION")
+        return false
+    end
+    
+    # Validate index bounds
+    for face in indices
+        if any(idx -> idx < 1 || idx > length(vertices), face)
+            log_debug("Index out of bounds in face: $face", "VALIDATION")
+            return false
+        end
+    end
+    
+    return true
+end
+
+"""
+Create error mesh for fallback situations
+"""
+function create_error_mesh()
+    log_debug("Creating error mesh fallback", "SAFETY")
+    buffer = IOBuffer()
+    
+    # Write minimal valid mesh: single triangle
+    write(buffer, UInt32(1))     # One mesh
+    write(buffer, UInt32(3))     # Three vertices 
+    write(buffer, UInt32(3))     # Three indices
+    
+    # Red color for error indication
+    write(buffer, Float32(1.0))  # R
+    write(buffer, Float32(0.0))  # G  
+    write(buffer, Float32(0.0))  # B
+    write(buffer, Float32(1.0))  # A
+    
+    # Error label
+    error_label = "Error"
+    write(buffer, UInt32(length(error_label)))
+    write(buffer, error_label)
+    
+    # Three vertices forming a small triangle
+    write(buffer, Float32(0.0))   # V1: X, Y, Z
+    write(buffer, Float32(0.0))
+    write(buffer, Float32(0.0))
+    
+    write(buffer, Float32(0.1))   # V2: X, Y, Z
+    write(buffer, Float32(0.0))
+    write(buffer, Float32(0.0))
+    
+    write(buffer, Float32(0.0))   # V3: X, Y, Z
+    write(buffer, Float32(0.1))
+    write(buffer, Float32(0.0))
+    
+    # Triangle indices (0-based)
+    write(buffer, UInt16(0))
+    write(buffer, UInt16(1))
+    write(buffer, UInt16(2))
+    
+    return take!(buffer)
+end
+
+# =====================================================
+# GEOMETRIC UTILITY FUNCTIONS
+# =====================================================
+
+"""
+Convert quaternion [x,y,z,w] to rotation matrix
+"""
+function rotation_from_quaternion(q::SVector{4})
+    x, y, z, w = q[1], q[2], q[3], q[4]
+    
+    # Normalize quaternion
+   
