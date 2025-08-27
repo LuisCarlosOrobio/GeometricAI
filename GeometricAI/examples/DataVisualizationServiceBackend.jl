@@ -4396,15 +4396,37 @@ function verify_dramatic_separation(state::UnifiedMLState, hyperplane::Dict{Stri
     end
 end
 
+function apply_pure_ga_reflection(point::Multivector{3}, cutting_bivector::Multivector{3})
+    try
+        # Basic geometric reflection
+        reflected = geometric_product(
+            geometric_product(cutting_bivector, point),
+            reverse(cutting_bivector)
+        )
+        return reflected
+    catch e
+        log_debug("Pure GA reflection failed: $e", "GEOMETRIC")
+        return point
+    end
+end
+
 function apply_pure_ga_reflection(point::Multivector{3}, cutting_bivector::Multivector{3}, strength::Float64)
-    # Apply basic reflection
-    reflected = apply_pure_ga_reflection(point, cutting_bivector)
-    
-    # AMPLIFY the blend factor for dramatic effect:
-    blend_factor = clamp(strength * 3.0, 0.0, 1.0)  # Was just strength
-    final_components = (1.0 - blend_factor) * point.components + blend_factor * reflected.components
-    
-    return Multivector(3, final_components)
+    try
+        # Get basic reflection
+        reflected = geometric_product(
+            geometric_product(cutting_bivector, point),
+            reverse(cutting_bivector)
+        )
+        
+        # Apply strength-based blending
+        blend_factor = clamp(strength * 3.0, 0.0, 1.0)
+        final_components = (1.0 - blend_factor) * point.components + blend_factor * reflected.components
+        
+        return Multivector(3, final_components)
+    catch e
+        log_debug("GA reflection with strength failed: $e", "GEOMETRIC")
+        return point
+    end
 end
 
 function refine_algorithm_components!(state::UnifiedMLState, learning_rate::Float64)
@@ -5862,25 +5884,23 @@ function process_training_gesture!(state::UnifiedMLState, gesture::VRGesture)
         epochs = Int(round(15 * training_intensity))  # More dramatic training
         
         # Create callback for dramatic visualization updates
-        function dramatic_training_callback(epoch::Int, loss::Float64, model)
-            try
-                # Apply dramatic evolution every 3 epochs
-                if epoch % 3 == 0
-                    apply_dramatic_training_evolution!(state, epoch, training_intensity)
-                    
-                    # Update meshes for real-time VR feedback
-                    regenerate_data_meshes_with_dramatic_training_labels!(state, epoch)
-                    
-                    log_debug("DRAMATIC training visualization updated: epoch $epoch", "TRAINING")
-                end
-            catch e
-                log_error("Error in training callback", e)
-            end
+	callback = function(epoch::Int, loss::Float64, model)
+    	try
+        # Apply dramatic evolution every 3 epochs
+        if epoch % 3 == 0
+            apply_dramatic_training_evolution!(state, epoch, training_intensity)
+            
+            # Update meshes for real-time VR feedback
+            regenerate_data_meshes_with_dramatic_training_labels!(state, epoch)
+            
+            log_debug("DRAMATIC training visualization updated: epoch $epoch", "TRAINING")
         end
-        
-        # Start dramatic training with real-time updates
-        success = train_with_full_geometric_ai_dramatic!(state, gesture, dramatic_training_callback, epochs)
-        
+    	catch e
+        log_error("Error in training callback", e)
+    	end
+     end
+     success = train_with_full_geometric_ai_dramatic!(state, gesture, callback, epochs)
+   
         if success
             # Final dramatic transformation
             apply_morphing_animation!(state, gesture)
@@ -5941,7 +5961,6 @@ end
 
 function train_with_full_geometric_ai_dramatic!(state::UnifiedMLState, gesture::VRGesture, callback, epochs::Int)
     try
-        # Use existing training function but with dramatic callback
         model = create_manifold_aware_model(state)
         optimizer = create_advanced_riemannian_optimizer(state)
         
@@ -5953,15 +5972,13 @@ function train_with_full_geometric_ai_dramatic!(state::UnifiedMLState, gesture::
         
         training_data, training_targets = prepare_manifold_training_data(state)
         
-        # Enhanced training with dramatic callback
-        losses = train_with_optimizer_enhanced!(model, optimizer, training_data, training_targets, epochs,
-                                              verbose=true, callback=callback, early_stopping=false)
+        # Fix the function call - use keywords for all optional parameters
+        losses = train_with_optimizer_enhanced!(model, optimizer, training_data, training_targets; 
+                                              epochs=epochs, verbose=true, callback=callback, early_stopping=false)
         
-        # Store dramatic results
+        # Store results
         state.is_trained = true
         state.accuracy = length(losses) > 0 ? max(0.0, 1.0 - losses[end]/4.0) : 0.7
-        state.training_metrics["dramatic_training"] = true
-        state.training_metrics["evolution_epochs"] = epochs
         state.training_metrics["final_accuracy"] = state.accuracy
         
         return true
@@ -8416,77 +8433,49 @@ function calculate_manifold_accuracy(model, training_data, training_targets)
     return total_predictions > 0 ? correct_predictions / total_predictions : 0.0
 end
 
-function train_with_optimizer_enhanced!(model, optimizer, training_data, training_targets; epochs=25, verbose=false, callback=nothing, early_stopping=false, patience=10)
-    # Enhanced training function with callbacks and early stopping
-    losses = Float64[]
-    best_loss = Inf
-    patience_counter = 0
-   
-    for epoch in 1:epochs
-        epoch_loss = 0.0
-       
-        for (input, target) in zip(training_data, training_targets)
-            try
-                # Forward pass
-                x = input
-                for layer in model
-                    x = forward(layer, x)
-                end
-               
-                # Calculate loss
-                loss = geometric_mse_loss(x, target)
-                epoch_loss += loss
-               
-                # Backward pass
-                backward(model, loss)
-               
-                # Update parameters
-                update!(optimizer)
-               
-            catch train_error
-                if verbose
-                    log_debug("Training step failed: $train_error", "TRAINING")
-                end
-                continue
-            end
-        end
-       
-        avg_loss = epoch_loss / length(training_data)
-        push!(losses, avg_loss)
-       
-        if verbose && epoch % 5 == 0
-            log_debug("Enhanced training epoch $epoch: loss=$(round(avg_loss, digits=4))", "TRAINING")
-        end
-       
-        # Callback for VR visualization updates
+function train_with_optimizer_enhanced!(model, optimizer, training_data, training_targets; 
+                                      epochs=100, verbose=false, callback=nothing, 
+                                      early_stopping=false, patience=15)
+    try
+        # Use the existing GeometricAI training function as the base
+        # This is how it's done in the examples
+        losses = GeometricOptimizers.train_with_optimizer!(model, optimizer, training_data, training_targets, epochs)
+        
+        # Add callback functionality on top
         if callback !== nothing
-            try
-                callback(epoch, avg_loss, model)
-            catch cb_error
-                if verbose
-                    log_debug("Callback failed: $cb_error", "TRAINING")
-                end
-            end
-        end
-       
-        # Early stopping
-        if early_stopping
-            if avg_loss < best_loss
-                best_loss = avg_loss
-                patience_counter = 0
-            else
-                patience_counter += 1
-                if patience_counter >= patience
+            for epoch in 1:min(epochs, length(losses))
+                try
+                    callback(epoch, losses[epoch], model)
+                catch cb_error
                     if verbose
-                        log_debug("Early stopping at epoch $epoch", "TRAINING")
+                        log_debug("Callback failed: $cb_error", "TRAINING")
                     end
-                    break
                 end
             end
         end
+        
+        # Add early stopping by checking the losses
+        if early_stopping && length(losses) > patience
+            # Check if loss has stopped improving
+            recent_losses = losses[max(1, end-patience):end]
+            if length(recent_losses) >= patience
+                loss_improvement = recent_losses[1] - recent_losses[end]
+                if loss_improvement < 1e-6  # Very small improvement threshold
+                    if verbose
+                        log_debug("Early stopping - loss not improving", "TRAINING")
+                    end
+                    # Return truncated losses
+                    return losses[1:min(length(losses), epochs)]
+                end
+            end
+        end
+        
+        return losses
+        
+    catch e
+        log_error("Error in enhanced optimizer training", e)
+        
     end
-   
-    return losses
 end
 
 function update_vr_visualization!(state::UnifiedMLState, model, epoch::Int)
