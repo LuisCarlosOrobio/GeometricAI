@@ -272,8 +272,23 @@ function safe_vector_with_ga_fallback(components::Vector{Float64})
 end
 
 function safe_vector(components::Vector{Float64})
-    return safe_vector_with_validation(components)
+    try
+        # Use the library's vector constructor
+        n_components = min(length(components), 3)
+        safe_components = components[1:n_components]
+        
+        # Pad to 3 components if needed
+        while length(safe_components) < 3
+            push!(safe_components, 0.0)
+        end
+        
+        return GeometricAI.vector(safe_components)
+    catch e
+        log_debug("Vector creation failed: $e, using fallback", "GEOMETRIC")
+        return GeometricAI.vector([0.0, 0.0, 1.0])
+    end
 end
+
 
 """
 Validate mesh data before processing
@@ -534,24 +549,18 @@ Enhanced mesh creation that combines the old backend's visual quality
 with the new backend's algorithm construction capabilities
 """
 function create_ga_aware_mesh_from_points(points::Vector{Multivector{3}}, vis_mode::String)
-    log_debug("Creating GA-aware mesh using CORRECTED GeometricAI library", "GEOMETRIC")
-    
-    if isempty(points)
-        return create_fallback_mesh_data()
-    end
-    
     try
+        # Extract coordinates using library-safe methods
         vertices = Point3f0[]
         
         for point in points
             try
-                # Extract vector part safely
+                # Use library's component access
                 if length(point.components) >= 4
-                    x = isfinite(point.components[2]) ? Float32(point.components[2]) : 0.0f0
-                    y = isfinite(point.components[3]) ? Float32(point.components[3]) : 0.0f0
-                    z = isfinite(point.components[4]) ? Float32(point.components[4]) : 0.0f0
+                    x = Float32(point.components[2])  # Vector components start at index 2
+                    y = Float32(point.components[3])
+                    z = Float32(point.components[4])
                     
-                    # Clamp to reasonable bounds
                     x = clamp(x, -100.0f0, 100.0f0)
                     y = clamp(y, -100.0f0, 100.0f0)
                     z = clamp(z, -100.0f0, 100.0f0)
@@ -560,40 +569,25 @@ function create_ga_aware_mesh_from_points(points::Vector{Multivector{3}}, vis_mo
                 else
                     push!(vertices, Point3f0(0.0f0, 0.0f0, 0.0f0))
                 end
-                
             catch e
                 log_debug("Error extracting coordinates: $e", "GEOMETRIC")
                 push!(vertices, Point3f0(0.0f0, 0.0f0, 0.0f0))
             end
         end
         
-        # Create triangulation using CORRECTED distance calculations
+        # Use safe triangulation and color generation
         indices = create_safe_triangulation(vertices, points)
-        
-        # Generate colors
         colors = generate_safe_colors(points)
-        
-        # Ensure we have colors for all vertices
-        while length(colors) < length(vertices)
-            push!(colors, (0.2f0, 0.8f0, 1.0f0, 0.8f0))
-        end
-        
-        log_debug("✅ CORRECTED GA mesh created: $(length(vertices)) vertices, $(length(indices)) triangles", "GEOMETRIC")
         
         return (
             vertices=vertices,
             indices=indices,
             colors=colors,
-            metadata=Dict(
-                "type" => "corrected_ga_mesh",
-                "ga_operations" => true,
-                "geometric_ai_processed" => true,
-                "safe_distance_calc" => true
-            )
+            metadata=Dict("type" => "ga_mesh", "library_compliant" => true)
         )
         
     catch e
-        log_error("Error in CORRECTED GA mesh creation", e)
+        log_error("Error creating GA-aware mesh", e)
         return create_fallback_mesh_data()
     end
 end
@@ -4396,17 +4390,28 @@ function verify_dramatic_separation(state::UnifiedMLState, hyperplane::Dict{Stri
     end
 end
 
+# Use library functions correctly
 function apply_pure_ga_reflection(point::Multivector{3}, cutting_bivector::Multivector{3})
     try
-        # Basic geometric reflection
-        reflected = geometric_product(
-            geometric_product(cutting_bivector, point),
-            reverse(cutting_bivector)
+        # Use the library's geometric_product function
+        reflected = GeometricAI.geometric_product(
+            GeometricAI.geometric_product(cutting_bivector, point),
+            GeometricAI.reverse(cutting_bivector)
         )
         return reflected
     catch e
         log_debug("Pure GA reflection failed: $e", "GEOMETRIC")
         return point
+    end
+end
+
+function magnitude(mv::Multivector{N}) where N
+    try
+        # Use the library's magnitude function if available
+        return GeometricAI.magnitude(mv)
+    catch
+        # Fallback calculation
+        return sqrt(sum(mv.components.^2))
     end
 end
 
@@ -8298,12 +8303,12 @@ end
 
 function create_manifold_aware_model(state::UnifiedMLState)
     try
-        # Create model following the examples - simpler architecture that works
+        # Use the actual GeometricAI constructors
         dim = 3
         model = [
-            ManifoldLinearLayer(dim, dim),
-            GeometricReLU(),
-            ManifoldLinearLayer(dim, 1)  # Output dimension 1 for classification
+            GeometricNeuralNetwork.ManifoldLinearLayer(dim, dim),
+            GeometricNeuralNetwork.GeometricReLU(),
+            GeometricNeuralNetwork.ManifoldLinearLayer(dim, 1)
         ]
         
         log_debug("Created manifold-aware model with $(length(model)) layers", "TRAINING")
@@ -8311,84 +8316,74 @@ function create_manifold_aware_model(state::UnifiedMLState)
         
     catch e
         log_error("Error creating manifold-aware model", e)
-        # Fallback to simple working model
-        return [
-            ManifoldLinearLayer(3, 3),
-            GeometricReLU(),
-            ManifoldLinearLayer(3, 1)
-        ]
+        # Return minimal working model
+        return [GeometricNeuralNetwork.ManifoldLinearLayer(3, 1)]
     end
 end
 
 function create_advanced_riemannian_optimizer(state::UnifiedMLState)
     try
-        # Use RiemannianAdamManifold as shown in examples - it works reliably
-        learning_rate = 0.001  # Conservative learning rate from examples
+        learning_rate = 0.001
         
         if haskey(state.geometric_patterns, "manifold_coherence")
             coherence = state.geometric_patterns["manifold_coherence"]
             if coherence > 0.8
-                learning_rate = 0.0005  # More conservative for high coherence
+                learning_rate = 0.0005
             elseif coherence < 0.3
-                learning_rate = 0.01    # More aggressive for low coherence
+                learning_rate = 0.01
             end
         end
         
         log_debug("Using learning rate: $learning_rate", "TRAINING")
         
-        # Create RiemannianAdamManifold optimizer like in the examples
-        optimizer = RiemannianAdamManifold(learning_rate)
+        # Use the actual GeometricOptimizers constructor
+        optimizer = GeometricOptimizers.RiemannianAdamManifold(learning_rate)
         return optimizer
         
     catch e
         log_error("Error creating optimizer", e)
-        # Fallback to basic optimizer
-        return RiemannianGD(0.001)
+        return GeometricOptimizers.RiemannianGD(0.001)
+    end
+end
+
+# Fix the parameter registration to use the correct module
+function register_model_parameters!(optimizer, model)
+    try
+        for (i, layer) in enumerate(model)
+            if isa(layer, GeometricNeuralNetwork.ManifoldLinearLayer)
+                GeometricOptimizers.register_parameters!(optimizer, layer, "layer_$i")
+            end
+        end
+    catch e
+        log_error("Error registering parameters", e)
     end
 end
 
 function prepare_manifold_training_data(state::UnifiedMLState)
     try
         training_data = Vector{Multivector{3}}()
-        training_targets = Vector{Multivector{1}}()  # 1D output for classification
+        training_targets = Vector{Multivector{1}}()
         
         for (i, point) in enumerate(state.curve_points)
-            # Ensure input is proper Multivector{3}
+            # Ensure proper Multivector{3} format
             if isa(point, Multivector{3})
                 push!(training_data, point)
             else
-                # Convert to proper format
-                components_3d = zeros(8)  # 2^3 = 8 components for 3D
+                # Convert to proper format using the library's constructor
+                components_3d = zeros(8)  # 2^3 = 8 components
                 for j in 1:min(length(point.components), 8)
                     components_3d[j] = point.components[j]
                 end
-                converted_point = Multivector(3, components_3d)
+                # Use the library's constructor
+                converted_point = GeometricAI.Multivector(3, components_3d)
                 push!(training_data, converted_point)
             end
             
-            # Create binary classification targets
+            # Create proper Multivector{1} targets
             target_value = Float64(i % 2 == 0 ? 1.0 : -1.0)
-            
-            # Use hyperplane separation if available
-            if !isempty(state.hyperplanes)
-                hyperplane = state.hyperplanes[1]
-                if haskey(hyperplane, "normal") && haskey(hyperplane, "position")
-                    normal = hyperplane["normal"]
-                    position = hyperplane["position"]
-                    
-                    if length(point.components) >= 4
-                        point_pos = [point.components[2], point.components[3], point.components[4]]
-                        signed_distance = dot(normal, point_pos - position)
-                        target_value = signed_distance > 0 ? 1.0 : -1.0
-                    end
-                end
-            end
-            
-            # Create Multivector{1} target following examples
-            target_components = zeros(2)  # 2^1 = 2 components for 1D
-            target_components[1] = 0.0  # Scalar part
+            target_components = zeros(2)  # 2^1 = 2 components
             target_components[2] = target_value  # Vector part
-            target = Multivector(1, target_components)
+            target = GeometricAI.Multivector(1, target_components)
             push!(training_targets, target)
         end
         
@@ -8398,11 +8393,12 @@ function prepare_manifold_training_data(state::UnifiedMLState)
     catch e
         log_error("Error preparing training data", e)
         # Return minimal working data
-        dummy_input = vector([0.0, 0.0, 0.0])
-        dummy_target = Multivector(1, [0.0, 1.0])
+        dummy_input = GeometricAI.vector([0.0, 0.0, 0.0])
+        dummy_target = GeometricAI.Multivector(1, [0.0, 1.0])
         return [dummy_input], [dummy_target]
     end
 end
+
 
 function calculate_manifold_accuracy(model, training_data, training_targets)
     # Calculate accuracy using manifold-aware predictions
