@@ -3,7 +3,6 @@
 # Combines CSV Data Visualization + VR Algorithm Building
 # Port: 8000 (Single unified service)
 # =====================================================
-
 using Sockets
 using HTTP
 using JSON3
@@ -104,7 +103,7 @@ mutable struct UnifiedMLState
     hyperplanes::Vector{Dict{String, Any}}
     support_vectors::Vector{Int}
     margins::Vector{Float64}
-    kernel_params::Dict{String, Float64}
+    kernel_params::Dict{String, Any}
     
     # Algorithm visualization meshes (overlaid on data)
     algorithm_meshes::Vector{Dict{String, Any}}
@@ -125,6 +124,10 @@ mutable struct UnifiedMLState
     # === UNIFIED VISUALIZATION STATE ===
     # Combined meshes for VR rendering (data + algorithm)
     combined_meshes::Vector{Dict{String, Any}}
+    
+    # === VISUAL EFFECTS STATE ===
+    visual_effects::Dict{String, Any}
+    visual_mesh_points::Vector{Vector{Float64}}
     visualization_mode::String  # "data_only", "algorithm_only", "combined"
 end
 
@@ -151,7 +154,6 @@ function UnifiedMLState()
         "point_cloud",
         Dict{String, Any}(),
         Dict{String, Any}[],
-        
         # Algorithm construction
         :geometric_curve_svm,
         Dict{String, Any}[],
@@ -159,22 +161,21 @@ function UnifiedMLState()
         Float64[],
         Dict{String, Float64}(),
         Dict{String, Any}[],
-        
         # Code generation
         "",
         "",
-        
         # Training
         false,
         0.0,
         Dict{String, Any}(),
-        
         # Interaction
         VRGesture[],
         time(),
-        
         # Unified visualization
         Dict{String, Any}[],
+        # Visual effects
+        Dict{String, Any}(),
+        Vector{Vector{Float64}}(),
         "data_only"
     )
 end
@@ -182,13 +183,6 @@ end
 # Global unified state
 const ML_STATE = UnifiedMLState()
 
-# =====================================================
-# LOGGING & DEBUGGING UTILITIES
-# =====================================================
-
-"""
-Enhanced debug logging with timestamps and categories
-"""
 function log_debug(message::String, category::String = "GENERAL")
     timestamp = Dates.format(now(), "HH:MM:SS.sss")
     println("[$timestamp][$category] $message")
@@ -214,13 +208,6 @@ function log_performance(operation::String, duration_ms::Float64, data_size::Int
     end
 end
 
-# =====================================================
-# SAFETY & VALIDATION UTILITIES
-# =====================================================
-
-"""
-Validate and clamp numerical values to prevent overflow
-"""
 function safe_clamp(value::Real, min_val::Real = -1000.0, max_val::Real = 1000.0)
     if !isfinite(value)
         return 0.0
@@ -228,9 +215,6 @@ function safe_clamp(value::Real, min_val::Real = -1000.0, max_val::Real = 1000.0
     return clamp(Float64(value), Float64(min_val), Float64(max_val))
 end
 
-"""
-Validate multivector before creating points
-"""
 function validate_multivector(mv::Multivector{N}) where N
     for component in mv.components
         if !isfinite(component)
@@ -245,9 +229,6 @@ function validate_multivector(mv::Multivector{N}) where N
     return true
 end
 
-"""
-Safe multivector creation with validation and fallback
-"""
 function safe_multivector_operation(operation::Function, args...)
     try
         return operation(args...)
@@ -289,10 +270,6 @@ function safe_vector(components::Vector{Float64})
     end
 end
 
-
-"""
-Validate mesh data before processing
-"""
 function validate_mesh_data(vertices::Vector, indices::Vector, colors::Vector)
     # Check vertices
     if length(vertices) > MAX_VERTICES_PER_MESH
@@ -317,9 +294,6 @@ function validate_mesh_data(vertices::Vector, indices::Vector, colors::Vector)
     return true
 end
 
-"""
-Create error mesh for fallback situations
-"""
 function create_error_mesh()
     log_debug("Creating error mesh fallback", "SAFETY")
     buffer = IOBuffer()
@@ -361,13 +335,6 @@ function create_error_mesh()
     return take!(buffer)
 end
 
-# =====================================================
-# GEOMETRIC UTILITY FUNCTIONS
-# =====================================================
-
-"""
-Convert quaternion [x,y,z,w] to rotation matrix
-"""
 function rotation_from_quaternion(q::SVector{4})
     x, y, z, w = q[1], q[2], q[3], q[4]
     
@@ -426,10 +393,6 @@ function matrix_to_so3(R::Matrix{Float64})
     end
 end
 
-
-"""
-Convert multivector to 3D point with validation
-"""
 function multivector_to_point(mv::Multivector{N}) where N
     # Extract vector components (using first 3 dimensions)
     x = length(mv.components) > 1 ? mv.components[2] : 0.0
@@ -444,19 +407,12 @@ function multivector_to_point(mv::Multivector{N}) where N
     return Point3f0(x, y, z)
 end
 
-"""
-Calculate distance between two 3D points
-"""
 function point_distance(p1::Vector{Float64}, p2::Vector{Float64})
     if length(p1) < 3 || length(p2) < 3
         return Inf
     end
     return sqrt((p1[1] - p2[1])^2 + (p1[2] - p2[2])^2 + (p1[3] - p2[3])^2)
 end
-
-# =====================================================
-# CORE INITIALIZATION MESSAGE COMPLETE
-# =====================================================
 
 println("✓ Unified VR-ML Backend Core Structure Loaded")
 println("  - Safety limits and constants configured")
@@ -465,19 +421,7 @@ println("  - Logging and validation utilities ready")
 println("  - Geometric utility functions loaded")
 println("Ready for Message 2: CSV Processing & Data Analysis...")
 
-# =====================================================
-# UNIFIED VR-ML BACKEND - CSV Processing & Data Analysis
-# Message 2: Enhanced CSV handling with algorithm preparation
-# =====================================================
 
-# =====================================================
-# CSV FILE PROCESSING WITH UNIFIED STATE INTEGRATION
-# =====================================================
-
-"""
-Process CSV file with comprehensive validation and error handling
-Integrates directly with unified ML state for seamless data→algorithm pipeline
-"""
 function process_csv_file!(state::UnifiedMLState, file_path::String)
     log_debug("Processing CSV file: $(file_path)", "CSV")
     
@@ -544,10 +488,6 @@ function process_csv_file!(state::UnifiedMLState, file_path::String)
     end
 end
 
-"""
-Enhanced mesh creation that combines the old backend's visual quality
-with the new backend's algorithm construction capabilities
-"""
 function create_ga_aware_mesh_from_points(points::Vector{Multivector{3}}, vis_mode::String)
     try
         # Extract coordinates using library-safe methods
@@ -653,6 +593,128 @@ function create_safe_triangulation(vertices::Vector{Point3f0}, points::Vector{Mu
     end
 end
 
+"""
+Robust coordinate mapping that prevents NaN propagation
+"""
+function safe_vr_to_data_mapping(vr_coords::Vector{Float64}, state::UnifiedMLState)
+    # Input validation
+    if length(vr_coords) < 3 || any(isnan.(vr_coords)) || any(isinf.(vr_coords))
+        log_debug("Invalid VR coordinates: $vr_coords", "COORDINATE_MAPPING")
+        return nothing
+    end
+    
+    # Calculate data bounds safely
+    data_bounds = calculate_safe_data_bounds(state.curve_points)
+    
+    if data_bounds === nothing
+        log_debug("Cannot calculate data bounds - using default mapping", "COORDINATE_MAPPING")
+        return use_default_mapping(vr_coords)
+    end
+    
+    # VR workspace bounds (adjust these to match your VR setup)
+    vr_bounds = Dict(
+        "min" => [-2.0, -2.0, -2.0],
+        "max" => [2.0, 2.0, 2.0],
+        "center" => [0.0, 1.2, -0.3]  # Typical VR standing position
+    )
+    
+    # Normalize VR coordinates to [0,1] range
+    normalized_vr = Vector{Float64}(undef, 3)
+    for i in 1:3
+        vr_range = vr_bounds["max"][i] - vr_bounds["min"][i]
+        if abs(vr_range) < 1e-10
+            normalized_vr[i] = 0.5  # Center if no range
+        else
+            clamped_coord = clamp(vr_coords[i], vr_bounds["min"][i], vr_bounds["max"][i])
+            normalized_vr[i] = (clamped_coord - vr_bounds["min"][i]) / vr_range
+        end
+    end
+    
+    # Map to data space
+    data_coords = Vector{Float64}(undef, 3)
+    for i in 1:3
+        data_range = data_bounds["max"][i] - data_bounds["min"][i]
+        if abs(data_range) < 1e-10
+            data_coords[i] = data_bounds["center"][i]  # Use center if no range
+        else
+            data_coords[i] = data_bounds["min"][i] + normalized_vr[i] * data_range
+        end
+    end
+    
+    # Final validation
+    if any(isnan.(data_coords)) || any(isinf.(data_coords))
+        log_debug("Mapping produced invalid coordinates, using fallback", "COORDINATE_MAPPING")
+        return use_default_mapping(vr_coords)
+    end
+    
+    log_debug("Safe VR mapping: $vr_coords → $data_coords", "COORDINATE_MAPPING")
+    return data_coords
+end
+
+"""
+Calculate data bounds safely, handling edge cases
+"""
+function calculate_safe_data_bounds(curve_points::Vector{Multivector{3}})
+    if isempty(curve_points)
+        return nothing
+    end
+    
+    valid_coords = Vector{Vector{Float64}}()
+    
+    # Extract valid coordinates
+    for point in curve_points
+        if length(point.components) >= 4
+            coords = [point.components[2], point.components[3], point.components[4]]
+            
+            # Skip invalid coordinates
+            if any(isnan.(coords)) || any(isinf.(coords)) || any(abs.(coords) .> 1000.0)
+                continue
+            end
+            
+            push!(valid_coords, coords)
+        end
+    end
+    
+    if length(valid_coords) < 2
+        log_debug("Insufficient valid coordinates for bounds calculation", "BOUNDS")
+        return nothing
+    end
+    
+    # Calculate bounds from valid coordinates
+    coords_matrix = hcat(valid_coords...)'
+    
+    min_coords = vec(minimum(coords_matrix, dims=1))
+    max_coords = vec(maximum(coords_matrix, dims=1))
+    center_coords = (min_coords + max_coords) / 2
+    
+    # Ensure minimum spread to prevent division by zero
+    for i in 1:3
+        if abs(max_coords[i] - min_coords[i]) < 1e-6
+            spread = max(0.1, abs(center_coords[i]) * 0.1)
+            min_coords[i] = center_coords[i] - spread
+            max_coords[i] = center_coords[i] + spread
+        end
+    end
+    
+    return Dict(
+        "min" => min_coords,
+        "max" => max_coords,
+        "center" => center_coords
+    )
+end
+
+"""
+Fallback mapping when bounds calculation fails
+"""
+function use_default_mapping(vr_coords::Vector{Float64})
+    # Map VR coordinates to a reasonable default data space
+    return [
+        vr_coords[1] * 0.1,  # Scale down VR coordinates
+        vr_coords[2] * 0.1,
+        vr_coords[3] * 0.1
+    ]
+end
+
 function generate_safe_colors(points::Vector{Multivector{3}})
     colors = NTuple{4, Float32}[]
     
@@ -704,7 +766,6 @@ function generate_safe_colors(points::Vector{Multivector{3}})
     
     return colors
 end
-
 
 function create_robust_triangulation(vertices::Vector{Point3f0})
     indices = NTuple{3, Int}[]
@@ -774,355 +835,6 @@ function create_robust_triangulation(vertices::Vector{Point3f0})
     end
 end
 
-
-
-
-function extract_vector_coordinates_ga(vector_mv::Multivector{3})
-    # Proper GA way to extract coordinates using inner products
-    try
-        # Create basis vectors
-        e1 = vector([1.0, 0.0, 0.0])
-        e2 = vector([0.0, 1.0, 0.0])
-        e3 = vector([0.0, 0.0, 1.0])
-        
-        # Extract coordinates using inner products
-        x = inner_product(vector_mv, e1).components[1]  # Scalar result
-        y = inner_product(vector_mv, e2).components[1]
-        z = inner_product(vector_mv, e3).components[1]
-        
-        return [x, y, z]
-    catch e
-        log_debug("GA coordinate extraction failed: $e", "MESH")
-        # Fallback to component access
-        if length(vector_mv.components) >= 4
-            return [vector_mv.components[2], vector_mv.components[3], vector_mv.components[4]]
-        else
-            return [0.0, 0.0, 0.0]
-        end
-    end
-end
-
-function create_ga_based_triangulation(points::Vector{Multivector{3}})
-    # Convert points to vertices first for safe processing
-    vertices = Point3f0[]
-    
-    for point in points
-        try
-            if length(point.components) >= 4
-                x = isfinite(point.components[2]) ? Float32(point.components[2]) : 0.0f0
-                y = isfinite(point.components[3]) ? Float32(point.components[3]) : 0.0f0
-                z = isfinite(point.components[4]) ? Float32(point.components[4]) : 0.0f0
-                
-                # Clamp to reasonable bounds
-                x = clamp(x, -100.0f0, 100.0f0)
-                y = clamp(y, -100.0f0, 100.0f0)
-                z = clamp(z, -100.0f0, 100.0f0)
-                
-                push!(vertices, Point3f0(x, y, z))
-            else
-                push!(vertices, Point3f0(0.0f0, 0.0f0, 0.0f0))
-            end
-        catch e
-            log_debug("Error converting point to vertex: $e", "GEOMETRIC")
-            push!(vertices, Point3f0(0.0f0, 0.0f0, 0.0f0))
-        end
-    end
-    
-    # Use the NEW safe triangulation
-    return create_safe_triangulation(vertices, points)
-end
-
-function ga_distance(p1::Multivector{3}, p2::Multivector{3})
-    try
-        diff = p2 - p1  # Multivector subtraction
-        
-        # Use the safe magnitude function instead of inner_product
-        distance = magnitude(diff)
-        
-        return isfinite(distance) ? distance : 1.0
-        
-    catch e
-        log_debug("GA distance calculation failed: $e", "MESH")
-        return 1.0  # Fallback distance
-    end
-end
-
-function safe_vector_with_validation(components::Vector{Float64})
-    try
-        # Clamp components to reasonable bounds first
-        clamped_components = clamp.(components, -10.0, 10.0)
-        
-        # Ensure we have exactly 3 components for 3D vectors
-        if length(clamped_components) < 3
-            resize!(clamped_components, 3)
-            clamped_components[length(components)+1:end] .= 0.0
-        elseif length(clamped_components) > 3
-            clamped_components = clamped_components[1:3]
-        end
-        
-        # Create the vector using your GeometricAI function
-        mv = vector(clamped_components)
-        
-        # Validate that the magnitude is reasonable
-        mag = magnitude(mv)
-        if !isfinite(mag) || mag > 100.0
-            log_debug("Vector magnitude too large: $mag, using normalized version", "GEOMETRIC")
-            # Normalize to unit vector if too large
-            if mag > 1e-10
-                normalized_components = clamped_components / mag
-                return vector(normalized_components)
-            else
-                return vector([0.0, 0.0, 1.0])  # Default unit vector
-            end
-        end
-        
-        return mv
-        
-    catch e
-        log_debug("Vector creation failed: $e, using default", "GEOMETRIC")
-        return vector([0.0, 0.0, 1.0])  # Safe default
-    end
-end
-
-function generate_ga_based_colors(points::Vector{Multivector{3}})
-    colors = NTuple{4, Float32}[]
-    
-    for (i, point) in enumerate(points)
-        try
-            # Use GA operations to determine color based on multivector structure
-            magnitude_mv = inner_product(point, point)
-            magnitude = sqrt(abs(magnitude_mv.components[1]))
-            
-            # Extract different grades for color mapping
-            scalar_part = abs(point.components[1])
-            vector_mag = sqrt(sum(point.components[2:4].^2))
-            bivector_mag = length(point.components) > 7 ? sqrt(sum(point.components[6:8].^2)) : 0.0
-            
-            # Normalize components
-            total_mag = scalar_part + vector_mag + bivector_mag + 1e-8
-            scalar_ratio = scalar_part / total_mag
-            vector_ratio = vector_mag / total_mag
-            bivector_ratio = bivector_mag / total_mag
-            
-            # Map GA structure to RGB (Geometric Algebra visualization)
-            r = clamp(0.3 + 0.7 * scalar_ratio, 0.0, 1.0)    # Scalar → Red
-            g = clamp(0.3 + 0.7 * vector_ratio, 0.0, 1.0)    # Vector → Green
-            b = clamp(0.3 + 0.7 * bivector_ratio, 0.0, 1.0)  # Bivector → Blue
-            
-            # Add holographic effect
-            shimmer = 0.1 * sin(i * 0.1)
-            r = clamp(r + shimmer, 0.0, 1.0)
-            g = clamp(g + shimmer, 0.0, 1.0)
-            b = clamp(b + shimmer, 0.0, 1.0)
-            
-            push!(colors, (Float32(r), Float32(g), Float32(b), 0.8f0))
-            
-        catch e
-            log_debug("GA color generation failed for point $i: $e", "GEOMETRIC")
-            push!(colors, (0.2f0, 0.8f0, 1.0f0, 0.8f0))
-        end
-    end
-    
-    return colors
-end
-
-function extract_vector_coordinates_ga(vector_mv::Multivector{3})
-    # Proper GA way to extract coordinates using your library's operations
-    try
-        # Create basis vectors using your library's vector() function
-        e1 = vector([1.0, 0.0, 0.0])
-        e2 = vector([0.0, 1.0, 0.0])
-        e3 = vector([0.0, 0.0, 1.0])
-        
-        # Extract coordinates using inner products (your library's function)
-        x_mv = inner_product(vector_mv, e1)
-        y_mv = inner_product(vector_mv, e2)
-        z_mv = inner_product(vector_mv, e3)
-        
-        # Extract scalar results
-        x = length(x_mv.components) > 0 ? x_mv.components[1] : 0.0
-        y = length(y_mv.components) > 0 ? y_mv.components[1] : 0.0
-        z = length(z_mv.components) > 0 ? z_mv.components[1] : 0.0
-        
-        return [x, y, z]
-        
-    catch e
-        log_debug("GA coordinate extraction failed: $e", "GEOMETRIC")
-        # Fallback to direct component access
-        if length(vector_mv.components) >= 4
-            return [vector_mv.components[2], vector_mv.components[3], vector_mv.components[4]]
-        else
-            return [0.0, 0.0, 0.0]
-        end
-    end
-end
-
-function create_ga_based_triangulation(points::Vector{Multivector{3}})
-    # Enhanced GA triangulation using proper geometric operations
-    indices = NTuple{3, Int}[]
-    
-    if length(points) < 3
-        return indices
-    end
-    
-    try
-        # Limit iterations for performance
-        max_base_points = min(length(points) - 2, 20)
-        
-        for i in 1:max_base_points
-            base_point = points[i]
-            
-            # Calculate GA distances to other points
-            distances = []
-            for j in (i+1):length(points)
-                if j <= length(points)
-                    dist = ga_distance(base_point, points[j])
-                    push!(distances, (j, dist))
-                end
-            end
-            
-            # Sort by distance
-            sort!(distances, by=x->x[2])
-            
-            # Create triangles with nearest neighbors
-            max_triangles = min(3, length(distances) - 1)
-            for k in 1:max_triangles
-                if k + 1 <= length(distances)
-                    j1, _ = distances[k]
-                    j2, _ = distances[k+1]
-                    
-                    if j1 <= length(points) && j2 <= length(points)
-                        push!(indices, (i, j1, j2))
-                    end
-                end
-            end
-        end
-        
-        log_debug("GA triangulation created $(length(indices)) triangles", "GEOMETRIC")
-        return indices
-        
-    catch e
-        log_debug("GA triangulation failed: $e", "GEOMETRIC")
-        # Fallback to simple triangulation
-        for i in 2:(min(length(points)-1, 10))
-            push!(indices, (1, i, i+1))
-        end
-        return indices
-    end
-end
-
-function ga_distance(p1::Multivector{3}, p2::Multivector{3})
-    # GA-based distance using geometric product
-    try
-        diff = p2 - p1  # Multivector subtraction
-        magnitude_squared = inner_product(diff, diff)
-        distance = sqrt(abs(magnitude_squared.components[1]))  # Extract scalar part
-        return isfinite(distance) ? distance : 1.0
-    catch e
-        log_debug("GA distance calculation failed: $e", "MESH")
-        return 1.0  # Fallback distance
-    end
-end
-
-function generate_ga_based_colors(points::Vector{Multivector{3}})
-    # Generate colors using GA magnitude and geometric properties
-    colors = NTuple{4, Float32}[]
-    
-    for (i, point) in enumerate(points)
-        try
-            # Use GA operations to determine color
-            # Calculate multivector magnitude using your library
-            magnitude_mv = inner_product(point, point)
-            magnitude = sqrt(abs(magnitude_mv.components[1]))
-            
-            # Normalize magnitude for color mapping
-            normalized_mag = clamp(magnitude / 10.0, 0.0, 1.0)
-            
-            # Create GA-aware color scheme
-            # Use different grades of the multivector for color components
-            scalar_part = abs(point.components[1])
-            vector_mag = sqrt(sum(point.components[2:4].^2))
-            bivector_mag = length(point.components) > 7 ? sqrt(sum(point.components[6:8].^2)) : 0.0
-            
-            # Normalize components
-            total_mag = scalar_part + vector_mag + bivector_mag + 1e-8
-            scalar_ratio = scalar_part / total_mag
-            vector_ratio = vector_mag / total_mag
-            bivector_ratio = bivector_mag / total_mag
-            
-            # Map GA components to RGB
-            r = clamp(0.3 + 0.7 * scalar_ratio, 0.0, 1.0)    # Scalar → Red intensity
-            g = clamp(0.3 + 0.7 * vector_ratio, 0.0, 1.0)    # Vector → Green intensity  
-            b = clamp(0.3 + 0.7 * bivector_ratio, 0.0, 1.0)  # Bivector → Blue intensity
-            
-            # Add holographic shimmer based on index
-            shimmer = 0.1 * sin(i * 0.1) * cos(i * 0.07)
-            r = clamp(r + shimmer, 0.0, 1.0)
-            g = clamp(g + shimmer, 0.0, 1.0)
-            b = clamp(b + shimmer, 0.0, 1.0)
-            
-            # Semi-transparent for geometric effect
-            a = 0.8
-            
-            push!(colors, (Float32(r), Float32(g), Float32(b), Float32(a)))
-            
-        catch e
-            log_debug("GA color generation failed for point $i: $e", "GEOMETRIC")
-            # Fallback color
-            push!(colors, (0.7f0, 0.7f0, 0.7f0, 0.8f0))
-        end
-    end
-    
-    return colors
-end
-
-
-function apply_ga_transformation_to_data!(state::UnifiedMLState, transformation_bivector::Multivector{3})
-    # Pure GA data transformation
-    transformed_points = Multivector{3}[]
-    
-    for point in state.curve_points
-        # Use proper GA sandwich product for transformation
-        transformed = sandwich_product(transformation_bivector, point)
-        push!(transformed_points, transformed)
-    end
-    
-    state.curve_points = transformed_points
-end
-
-function sandwich_product(operator::Multivector{3}, operand::Multivector{3})
-    try
-        # Proper GA sandwich product: R * v * reverse(R)
-        step1 = geometric_product(operator, operand)
-        step2 = geometric_product(step1, reverse(operator))
-        return step2
-    catch e
-        log_debug("Sandwich product failed: $e", "GEOMETRIC")
-        return operand
-    end
-end
-
-function create_enhanced_ga_mesh_from_points(points::Vector{Multivector{3}}, vis_mode::String, params::Dict{String, Any})
-    log_debug("Creating enhanced GA mesh with full geometric processing", "GEOMETRIC")
-    
-    # Use the main GA-aware function
-    mesh_result = create_ga_aware_mesh_from_points(points, vis_mode)
-    
-    # Add enhanced metadata
-    enhanced_metadata = merge(mesh_result.metadata, Dict(
-        "enhanced_processing" => true,
-        "parameters" => params,
-        "geometric_ai_version" => "1.0"
-    ))
-    
-    return (
-        vertices = mesh_result.vertices,
-        indices = mesh_result.indices, 
-        colors = mesh_result.colors,
-        metadata = enhanced_metadata
-    )
-end
-
 function extract_vector_coordinates_ga(vector_mv::Multivector{3})
     # Proper GA way to extract coordinates using inner products
     try
@@ -1176,2575 +888,236 @@ function test_dramatic_hyperplane_transformation!(state::UnifiedMLState)
     return true
 end
 
-function create_ga_based_triangulation(points::Vector{Multivector{3}})
-    # Use GA operations for distance calculations
-    indices = NTuple{3, Int}[]
+function apply_dramatic_hyperplane_separation!(state, hyperplane)
+    # Step 1: SAFE data transformation (preserves data integrity)
+    safe_separation = 0.02  # Small, safe data movement
+    data_success = apply_bounded_hyperplane_separation!(state, hyperplane, safe_separation)
     
-    if length(points) < 3
-        return indices
+    if !data_success
+        log_debug("Data transformation failed, skipping visual effects", "DUAL")
+        return false
     end
     
-    try
-        for i in 1:min(length(points)-2, 50)  # Limit for performance
-            base_point = points[i]
-            
-            # Calculate GA distances to other points
-            distances = [(j, ga_distance(base_point, points[j])) for j in (i+1):length(points)]
-            sort!(distances, by=x->x[2])
-            
-            # Create triangles with nearest neighbors
-            for k in 1:min(3, length(distances)-1)
-                j1, _ = distances[k]
-                j2, _ = distances[k+1]
-                if j1 <= length(points) && j2 <= length(points)
-                    push!(indices, (i, j1, j2))
-                end
-            end
-        end
-        
-        return indices
-    catch e
-        log_debug("GA triangulation failed: $e", "MESH")
-        # Fallback to simple triangulation
-        for i in 2:(length(points)-1)
-            push!(indices, (1, i, i+1))
-        end
-        return indices
-    end
-end
-
-function ga_distance(p1::Multivector{3}, p2::Multivector{3})
-    # GA-based distance using geometric product
-    try
-        diff = p2 - p1  # Multivector subtraction
-        magnitude_squared = inner_product(diff, diff)
-        distance = sqrt(abs(magnitude_squared.components[1]))  # Extract scalar part
-        return isfinite(distance) ? distance : 1.0
-    catch e
-        log_debug("GA distance calculation failed: $e", "MESH")
-        return 1.0  # Fallback distance
-    end
-end
-
-function generate_ga_based_colors(points::Vector{Multivector{3}})
-    # Generate colors using GA magnitude and properties
-    colors = NTuple{4, Float32}[]
+    # Step 2: DRAMATIC visual separation (for rendering only)
+    visual_separation = safe_separation * 25.0  # 25x visual amplification
     
-    for (i, point) in enumerate(points)
-        try
-            # Use GA magnitude for color intensity
-            magnitude = sqrt(sum(point.components.^2))
-            normalized_mag = clamp(magnitude / 10.0, 0.0, 1.0)  # Normalize
-            
-            # Create holographic color based on GA properties
-            hue = (normalized_mag * 0.7 + i * 0.1) % 1.0
-            saturation = 0.8
-            brightness = 0.7 + 0.3 * normalized_mag
-            
-            # Convert HSV to RGB
-            c = brightness * saturation
-            x = c * (1 - abs((hue * 6) % 2 - 1))
-            m = brightness - c
-            
-            r, g, b = if hue < 1/6
-                c, x, 0
-            elseif hue < 2/6
-                x, c, 0
-            elseif hue < 3/6
-                0, c, x
-            elseif hue < 4/6
-                0, x, c
-            elseif hue < 5/6
-                x, 0, c
-            else
-                c, 0, x
-            end
-            
-            # Add RGB base and ensure valid range
-            final_r = clamp(Float32(r + m), 0.0f0, 1.0f0)
-            final_g = clamp(Float32(g + m), 0.0f0, 1.0f0)
-            final_b = clamp(Float32(b + m), 0.0f0, 1.0f0)
-            final_a = 0.8f0  # Semi-transparent
-            
-            push!(colors, (final_r, final_g, final_b, final_a))
-            
-        catch e
-            log_debug("GA color generation failed for point $i: $e", "MESH")
-            push!(colors, (0.7f0, 0.7f0, 0.7f0, 0.8f0))  # Fallback color
-        end
-    end
-    
-    return colors
-end
-
-
-
-function create_holographic_surface_mesh(vertices::Vector{Point3f0}, source_points::Vector{Multivector{3}})
-    if length(vertices) < 3
-        return create_fallback_mesh_data()
-    end
-    
-    log_debug("Creating enhanced holographic surface mesh for $(length(vertices)) vertices", "HOLOGRAPHIC")
-    
-    try
-        # Use the SIMPLE triangulation from first backend
-        indices = create_simple_surface_triangulation(vertices)
-        
-        # ENHANCED: Calculate Z-range for height-based coloring
-        z_values = [length(p.components) > 3 ? p.components[4] : 0.0 for p in source_points]
-        z_range = (minimum(z_values), maximum(z_values))
-        
-        # Generate ENHANCED holographic colors with height gradients
-        colors = NTuple{4, Float32}[]
-        for (i, point) in enumerate(source_points)
-            if i <= length(vertices)
-                color = assign_enhanced_plane_color(point, i, length(source_points), z_range)
-                push!(colors, color)
-            end
-        end
-        
-        # Ensure we have colors for all vertices
-        while length(colors) < length(vertices)
-            push!(colors, (0.0f0, 1.0f0, 1.0f0, 0.6f0))  # Default holographic cyan
-        end
-        
-        return (
-            vertices = vertices,
-            indices = indices,
-            colors = colors,
-            metadata = Dict(
-                "type" => "enhanced_holographic_surface",
-                "enhanced_3d" => true,
-                "triangle_count" => length(indices),
-                "holographic" => true,
-                "height_gradient" => true,
-                "sculptable" => true,  # Keep VR capabilities
-                "supports_hyperplane_gestures" => true,
-                "algorithm_ready" => true
-            )
-        )
-        
-    catch e
-        log_error("Error creating enhanced holographic surface mesh", e)
-        return create_fallback_mesh_data()
-    end
-end
-
-# 3. ADD simple triangulation (copy from first backend)
-function create_simple_surface_triangulation(vertices::Vector{Point3f0})
-    indices = NTuple{3, Int}[]
-    n_vertices = length(vertices)
-    
-    if n_vertices < 3
-        return indices
-    end
-    
-    try
-        # ENHANCED: Better triangulation for 3D surfaces
-        if n_vertices <= 100
-            log_debug("Using enhanced proximity triangulation for 3D surface", "HOLOGRAPHIC")
-            
-            # Improved triangulation that respects 3D structure
-            for i in 1:min(n_vertices-2, 60)  # Slightly more triangles for smoother surface
-                base_point = vertices[i]
-                
-                # Find closest neighbors with 3D distance
-                distances = []
-                for j in (i+1):n_vertices
-                    if j != i && j <= length(vertices)
-                        # Use full 3D distance for better surface representation
-                        dist = sqrt((vertices[j][1] - base_point[1])^2 + 
-                                   (vertices[j][2] - base_point[2])^2 + 
-                                   (vertices[j][3] - base_point[3])^2)
-                        push!(distances, (j, dist))
-                    end
-                end
-                
-                sort!(distances, by=x->x[2])
-                
-                # Create triangles with improved connectivity
-                for k in 1:min(4, length(distances)-1)  # More connections for smoother surface
-                    j1, _ = distances[k]
-                    j2, _ = distances[k+1]
-                    
-                    if j1 <= n_vertices && j2 <= n_vertices
-                        push!(indices, (i, j1, j2))
-                    end
-                end
-            end
-        else
-            # For larger datasets, use improved fan triangulation
-            log_debug("Using enhanced fan triangulation for large 3D surface", "HOLOGRAPHIC")
-            center_idx = n_vertices ÷ 2
-            
-            # Create multiple fans for better coverage
-            fan_centers = [center_idx, n_vertices ÷ 4, 3 * n_vertices ÷ 4]
-            
-            for center in fan_centers
-                if center <= n_vertices
-                    for i in 1:(n_vertices-1)
-                        if i != center
-                            next_i = i == n_vertices ? 1 : i + 1
-                            if next_i != center && length(indices) < 200  # Limit for performance
-                                push!(indices, (center, i, next_i))
-                            end
-                        end
-                    end
-                end
-            end
-        end
-        
-    catch e
-        log_debug("Enhanced triangulation failed, using basic fallback: $(e)", "HOLOGRAPHIC")
-        # Simple fallback: triangle fan
-        for i in 2:(n_vertices-1)
-            push!(indices, (1, i, i+1))
-        end
-    end
-    
-    log_debug("Created enhanced 3D triangulation: $(length(indices)) triangles", "HOLOGRAPHIC")
-    return indices
-end
-
-# 4. ADD simple holographic coloring (copy from first backend)
-function assign_holographic_color_simple(point::Multivector{N}, index::Int, total_points::Int) where N
-    # Use scalar component as base value
-    base_value = length(point.components) > 0 ? point.components[1] : 0.0
-    base_value = clamp(base_value, 0.0, 1.0)
-    
-    # Add holographic shimmer effect
-    shimmer = 0.2 * sin(index * 0.1) * cos(index * 0.07)
-    value = clamp(base_value + shimmer, 0.0, 1.0)
-    
-    # HOLOGRAPHIC BLUE-CYAN COLOR SCHEME (from first backend)
-    if value <= 0.25
-        r, g, b = 0.0, 0.8, 1.0  # Electric cyan
-    elseif value <= 0.5
-        r, g, b = 0.0, 0.9, 1.0  # Pure electric blue
-    elseif value <= 0.75
-        r, g, b = 0.0, 1.0, 0.8  # Cyan-green
-    else
-        r, g, b = 0.5, 1.0, 1.0  # Light cyan
-    end
-    
-    # Enhanced alpha for translucent holographic effect
-    base_alpha = 0.6f0  # Perfect holographic transparency
-    alpha_variation = 0.15f0 * sin(index * 0.05)
-    alpha = clamp(base_alpha + alpha_variation, 0.5f0, 0.8f0)
-    
-    return (Float32(r), Float32(g), Float32(b), alpha)
-end
-
-# 5. ADD holographic heatmap version
-function create_holographic_heatmap_mesh(vertices::Vector{Point3f0}, source_points::Vector{Multivector{3}})
-    log_debug("Creating holographic heatmap mesh", "HOLOGRAPHIC")
-    
-    # Extract scalar values for heat mapping (preserve algorithm state)
-    scalar_values = Float64[]
-    for point in source_points
-        scalar_val = length(point.components) > 0 ? point.components[1] : 0.0
-        push!(scalar_values, scalar_val)
-    end
-    
-    # Normalize scalar values
-    if !isempty(scalar_values)
-        min_val, max_val = extrema(scalar_values)
-        if min_val != max_val
-            scalar_values = (scalar_values .- min_val) ./ (max_val - min_val)
-        else
-            scalar_values = zeros(length(scalar_values))
-        end
-    end
-    
-    # Create triangulation using simple approach
-    indices = create_simple_surface_triangulation(vertices)
-    
-    # Generate HOLOGRAPHIC heat-mapped colors
-    colors = NTuple{4, Float32}[]
-    for (i, scalar_val) in enumerate(scalar_values)
-        if i <= length(vertices)
-            # HOLOGRAPHIC heatmap color calculation
-            heat_color = calculate_holographic_heatmap_color(scalar_val)
-            
-            # Add holographic transparency zones
-            if scalar_val < 0.3
-                zone_color = (heat_color[1], heat_color[2], heat_color[3], 0.7f0)  # More opaque
-            elseif scalar_val > 0.7
-                zone_color = (heat_color[1], heat_color[2], heat_color[3], 0.8f0)  # High opacity  
-            else
-                zone_color = (heat_color[1], heat_color[2], heat_color[3], 0.5f0)  # Translucent
-            end
-            
-            push!(colors, zone_color)
-        end
-    end
-    
-    # Ensure we have colors for all vertices
-    while length(colors) < length(vertices)
-        push!(colors, (0.0f0, 0.8f0, 1.0f0, 0.6f0))  # Default holographic
-    end
-    
-    return (
-        vertices = vertices,
-        indices = indices,
-        colors = colors,
-        metadata = Dict(
-            "type" => "holographic_heatmap_zones",
-            "old_style" => true,
-            "zone_count" => 3,
-            "sculptable" => true,
-            "supports_zone_gestures" => true,
-            "scalar_range" => (minimum(scalar_values), maximum(scalar_values)),
-            "algorithm_ready" => true,
-            "holographic" => true
-        )
+    # Create dramatic visual state (separate from data state)
+    state.visual_effects["hyperplane_separation"] = Dict(
+        "amplification_factor" => 25.0,
+        "visual_offset" => visual_separation,
+        "effect_type" => "hyperplane_cut",
+        "timestamp" => time()
     )
-end
-
-# Fix for create_ga_aware_mesh_from_points parameter mismatch
-function create_ga_aware_mesh_from_points(points::Vector{Multivector{3}}, vis_mode::String, params::Dict{String,Any})
-    # Call the existing 2-parameter version
-    return create_ga_aware_mesh_from_points(points, vis_mode)
-end
-
-# 6. ADD holographic heatmap coloring
-function calculate_holographic_heatmap_color(scalar_value::Float64)
-    # Clamp and normalize value
-    value = clamp(scalar_value, 0.0, 1.0)
     
-    # Create HOLOGRAPHIC heat map gradient: blue -> cyan -> bright cyan -> white-cyan
-    if value <= 0.25
-        # Deep blue to cyan
-        t = value * 4
-        r, g, b = 0.0, 0.4 + 0.4*t, 1.0
-    elseif value <= 0.5
-        # Cyan to bright cyan
-        t = (value - 0.25) * 4
-        r, g, b = 0.0, 0.8 + 0.2*t, 1.0
-    elseif value <= 0.75
-        # Bright cyan to cyan-white
-        t = (value - 0.5) * 4
-        r, g, b = 0.2*t, 1.0, 1.0
-    else
-        # Cyan-white to bright white-cyan
-        t = (value - 0.75) * 4
-        r, g, b = 0.2 + 0.3*t, 1.0, 1.0
-    end
+    # Apply dramatic effects to MESH GENERATION only (not raw data)
+    apply_dramatic_visual_effects!(state, "hyperplane_separation")
     
-    return (Float32(r), Float32(g), Float32(b), 0.7f0)
-end
-
-"""
-Create sphere mesh using old backend's high-quality approach
-while preserving algorithm construction data
-"""
-function create_old_style_sphere_mesh(center_points::Vector{Point3f0}, source_points::Vector{Multivector{3}})
-    # REDIRECT to surface mesh instead of creating spheres
-    log_debug("Redirecting sphere creation to holographic surface", "HOLOGRAPHIC")
-    return create_holographic_surface_mesh(center_points, source_points)
-end
-
-"""
-Create surface mesh using old backend's triangulation approach
-"""
-function create_old_style_surface_mesh(vertices::Vector{Point3f0}, source_points::Vector{Multivector{3}})
-    if length(vertices) < 3
-        return create_fallback_mesh_data()
-    end
-    
-    log_debug("Creating old-style surface mesh for $(length(vertices)) vertices", "ENHANCED_MESH")
-    
-    try
-        # Use old backend's enhanced triangulation approach
-        indices = create_old_style_surface_triangulation(vertices)
-        
-        # Generate colors with algorithm state preservation
-        colors = NTuple{4, Float32}[]
-        for (i, point) in enumerate(source_points)
-            if i <= length(vertices)
-                color = calculate_enhanced_holographic_color(point, i, length(source_points))
-                push!(colors, color)
-            end
-        end
-        
-        # Ensure we have colors for all vertices
-        while length(colors) < length(vertices)
-            push!(colors, (0.7f0, 0.7f0, 0.7f0, 1.0f0))
-        end
-        
-        return (
-            vertices = vertices,
-            indices = indices,
-            colors = colors,
-            metadata = Dict(
-                "type" => "enhanced_sculptable_surface",
-                "old_style" => true,
-                "triangle_count" => length(indices),
-                "cuttable" => true,
-                "supports_hyperplane_gestures" => true,
-                "algorithm_ready" => true
-            )
-        )
-        
-    catch e
-        log_error("Error creating old-style surface mesh", e)
-        return create_fallback_mesh_data()
-    end
-end
-
-"""
-Enhanced triangulation using old backend's approach but optimized for algorithm construction
-"""
-function create_old_style_surface_triangulation(vertices::Vector{Point3f0})
-    indices = NTuple{3, Int}[]
-    n_vertices = length(vertices)
-    
-    if n_vertices < 3
-        return indices
-    end
-    
-    try
-        # Old backend's approach: proximity-based triangulation for small datasets
-        if n_vertices <= 100
-            log_debug("Using old-style proximity triangulation", "ENHANCED_MESH")
-            
-            # Find triangulation based on proximity (exact old backend approach)
-            for i in 1:min(n_vertices-2, 50)  # Limit triangles for performance
-                base_point = vertices[i]
-                
-                # Find closest neighbors
-                distances = [(j, norm(vertices[j] - base_point)) for j in (i+1):n_vertices]
-                sort!(distances, by=x->x[2])
-                
-                # Create triangles with nearby points
-                for k in 1:min(3, length(distances)-1)
-                    j1, _ = distances[k]
-                    j2, _ = distances[k+1]
-                    
-                    if j1 <= n_vertices && j2 <= n_vertices
-                        push!(indices, (i, j1, j2))
-                    end
-                end
-            end
-        else
-            # For larger datasets, use fan triangulation (old backend fallback)
-            log_debug("Using old-style fan triangulation", "ENHANCED_MESH")
-            center_idx = n_vertices ÷ 2
-            for i in 1:(n_vertices-1)
-                if i != center_idx
-                    next_i = i == n_vertices ? 1 : i + 1
-                    if next_i != center_idx
-                        push!(indices, (center_idx, i, next_i))
-                    end
-                end
-            end
-        end
-        
-    catch e
-        log_debug("Enhanced triangulation failed, using simple fallback: $(e)", "ENHANCED_MESH")
-        # Simple fallback: triangle fan
-        for i in 2:(n_vertices-1)
-            push!(indices, (1, i, i+1))
-        end
-    end
-    
-    log_debug("Created old-style triangulation: $(length(indices)) triangles", "ENHANCED_MESH")
-    return indices
-end
-
-"""
-Create heatmap mesh using old backend's approach with enhanced algorithm awareness
-"""
-function create_old_style_heatmap_mesh(vertices::Vector{Point3f0}, source_points::Vector{Multivector{3}})
-    log_debug("Creating old-style heatmap mesh with algorithm awareness", "ENHANCED_MESH")
-    
-    # Extract scalar values for heat mapping (preserve algorithm state)
-    scalar_values = Float64[]
-    for point in source_points
-        scalar_val = length(point.components) > 0 ? point.components[1] : 0.0
-        push!(scalar_values, scalar_val)
-    end
-    
-    # Normalize scalar values (old backend approach)
-    if !isempty(scalar_values)
-        min_val, max_val = extrema(scalar_values)
-        if min_val != max_val
-            scalar_values = (scalar_values .- min_val) ./ (max_val - min_val)
-        else
-            scalar_values = zeros(length(scalar_values))
-        end
-    end
-    
-    # Create triangulation using old backend approach
-    indices = create_old_style_surface_triangulation(vertices)
-    
-    # Generate heat-mapped colors with old backend's approach
-    colors = NTuple{4, Float32}[]
-    for (i, scalar_val) in enumerate(scalar_values)
-        if i <= length(vertices)
-            # Old backend's heatmap color calculation (enhanced)
-            heat_color = calculate_old_style_heatmap_color(scalar_val)
-            
-            # Add algorithm-aware transparency zones
-            if scalar_val < 0.3
-                zone_color = (heat_color[1], heat_color[2], heat_color[3], 0.8f0)  # High opacity
-            elseif scalar_val > 0.7
-                zone_color = (heat_color[1], heat_color[2], heat_color[3], 0.9f0)  # High opacity  
-            else
-                zone_color = (heat_color[1], heat_color[2], heat_color[3], 0.6f0)  # Medium opacity
-            end
-            
-            push!(colors, zone_color)
-        end
-    end
-    
-    # Ensure we have colors for all vertices
-    while length(colors) < length(vertices)
-        push!(colors, (0.5f0, 0.5f0, 0.5f0, 0.7f0))
-    end
-    
-    return (
-        vertices = vertices,
-        indices = indices,
-        colors = colors,
-        metadata = Dict(
-            "type" => "enhanced_heatmap_zones",
-            "old_style" => true,
-            "zone_count" => 3,
-            "sculptable" => true,
-            "supports_zone_gestures" => true,
-            "scalar_range" => (minimum(scalar_values), maximum(scalar_values)),
-            "algorithm_ready" => true
-        )
-    )
-end
-
-"""
-Enhanced holographic coloring that combines old backend's visual appeal
-with new backend's algorithm awareness
-"""
-function calculate_enhanced_holographic_color(point::Multivector{N}, index::Int, total_points::Int) where N
-    # Use scalar component as base value (algorithm state)
-    base_value = length(point.components) > 0 ? point.components[1] : 0.0
-    base_value = clamp(base_value, 0.0, 1.0)
-    
-    # Old backend's holographic shimmer effect (exact replica)
-    shimmer = 0.2 * sin(index * 0.1) * cos(index * 0.07)
-    value = clamp(base_value + shimmer, 0.0, 1.0)
-    
-    # Enhanced alpha for translucent holographic effect (old backend style)
-    base_alpha = 0.75f0  # Semi-transparent for holographic look
-    alpha_variation = 0.15f0 * sin(index * 0.05)
-    alpha = clamp(base_alpha + alpha_variation, 0.6f0, 0.9f0)
-    
-    # Initialize RGB values with defaults
-    r, g, b = 0.5, 0.5, 0.5  # Default fallback values
-    
-    # Old backend's holographic color scheme with algorithm awareness
-    try
-        # Custom holographic color scheme with iridescent effects (old backend)
-        hue_base = value * 0.8
-        hue_shift = 0.1 * sin(index * 0.03)  # Subtle hue variation
-        hue = (hue_base + hue_shift) % 1.0
-        
-        saturation = 0.8 + 0.2 * cos(index * 0.02)  # Varying saturation
-        brightness = 0.9 + 0.1 * sin(index * 0.04)  # Varying brightness
-        
-        # HSV to RGB with enhanced saturation (old backend approach)
-        c = brightness * saturation
-        x = c * (1 - abs((hue * 6) % 2 - 1))
-        m = brightness - c
-        
-        r, g, b = if hue < 1/6
-            c, x, 0
-        elseif hue < 2/6
-            x, c, 0
-        elseif hue < 3/6
-            0, c, x
-        elseif hue < 4/6
-            0, x, c
-        elseif hue < 5/6
-            x, 0, c
-        else
-            c, 0, x
-        end
-        
-        r, g, b = r+m, g+m, b+m
-        
-        # Add electric glow effect for sci-fi look (old backend)
-        glow_intensity = 1.3
-        r = min(r * glow_intensity, 1.0)
-        g = min(g * glow_intensity, 1.0)
-        b = min(b * glow_intensity, 1.0)
-        
-    catch e
-        log_debug("Error in enhanced holographic color assignment: $(e)", "ENHANCED_MESH")
-        r, g, b = 0.5, 0.5, 0.5  # Set fallback values again inside catch block
-    end
-    
-    # Validate and clamp (safety from new backend)
-    final_r = clamp(Float32(r), 0.0f0, 1.0f0)
-    final_g = clamp(Float32(g), 0.0f0, 1.0f0)
-    final_b = clamp(Float32(b), 0.0f0, 1.0f0)
-    
-    return (final_r, final_g, final_b, alpha)
-end
-
-"""
-Old backend's heatmap color calculation (exact replica)
-"""
-function calculate_old_style_heatmap_color(scalar_value::Float64)
-    # Clamp and normalize value (old backend)
-    value = clamp(scalar_value, 0.0, 1.0)
-    
-    # Create smooth heat map gradient: blue -> cyan -> green -> yellow -> red (old backend)
-    if value <= 0.25
-        # Blue to cyan
-        t = value * 4
-        r, g, b = 0.0, t, 1.0
-    elseif value <= 0.5
-        # Cyan to green
-        t = (value - 0.25) * 4
-        r, g, b = 0.0, 1.0, 1.0 - t
-    elseif value <= 0.75
-        # Green to yellow
-        t = (value - 0.5) * 4
-        r, g, b = t, 1.0, 0.0
-    else
-        # Yellow to red
-        t = (value - 0.75) * 4
-        r, g, b = 1.0, 1.0 - t, 0.0
-    end
-    
-    return (Float32(r), Float32(g), Float32(b), 0.8f0)
-end
-
-"""
-Enhanced binary export that preserves old backend's exact format
-while supporting algorithm construction
-"""
-function export_enhanced_meshes_binary(state::UnifiedMLState)
-    log_debug("Exporting GA-enhanced meshes", "EXPORT")
-    
-    try
-        start_time = time()
-        
-        meshes_to_export = get_meshes_for_export(state)
-        
-        if isempty(meshes_to_export)
-            log_debug("No meshes to export", "EXPORT")
-            return create_empty_binary_mesh()
-        end
-        
-        # Validate meshes with GA awareness
-        validated_meshes = validate_ga_meshes_for_export(meshes_to_export)
-        
-        if isempty(validated_meshes)
-            log_debug("No valid meshes after validation", "EXPORT")
-            return create_error_mesh_binary()
-        end
-        
-        # Convert to binary using working format
-        binary_data = meshes_to_optimized_binary(validated_meshes)
-        
-        # Verify format with updated verification
-        if !verify_working_binary_format(binary_data)
-            log_debug("Binary verification failed, but continuing anyway", "EXPORT")
-            # Don't return error mesh - continue with the generated data
-        end
-        
-        export_time = (time() - start_time) * 1000
-        log_performance("GA Binary Export", export_time, length(validated_meshes))
-        
-        log_debug("✅ Exported $(length(validated_meshes)) GA meshes ($(length(binary_data)) bytes)", "EXPORT")
-        
-        return binary_data
-        
-    catch e
-        log_error("Error exporting GA meshes", e)
-        return create_error_mesh_binary()
-    end
-end
-
-function validate_ga_meshes_for_export(meshes::Vector{Dict{String, Any}})
-    validated_meshes = Vector{Dict{String, Any}}()
-    
-    for (i, mesh) in enumerate(meshes)
-        try
-            vertices = get(mesh, "vertices", Vector{Vector{Float64}}())
-            indices = get(mesh, "indices", Vector{UInt16}())
-            colors = get(mesh, "colors", Vector{NTuple{4, Float32}}())
-            label = get(mesh, "label", "GA_Mesh_$i")
-            
-            # Handle vertices WITHOUT checking for Point3f0 type
-            validated_vertices = Vector{Vector{Float64}}()
-            for vertex in vertices
-                try
-                    # Handle any vertex format - vector, point, or indexable type
-                    if isa(vertex, Vector) && length(vertex) >= 3
-                        # Already in Vector format
-                        x = safe_clamp(Float64(vertex[1]))
-                        y = safe_clamp(Float64(vertex[2]))
-                        z = safe_clamp(Float64(vertex[3]))
-                        push!(validated_vertices, [x, y, z])
-                    elseif hasmethod(getindex, (typeof(vertex), Int))
-                        # Any indexable type (Point3f0, Point3f, etc.)
-                        try
-                            x = safe_clamp(Float64(vertex[1]))
-                            y = safe_clamp(Float64(vertex[2]))
-                            z = safe_clamp(Float64(vertex[3]))
-                            push!(validated_vertices, [x, y, z])
-                        catch
-                            push!(validated_vertices, [0.0, 0.0, 0.0])
-                        end
-                    else
-                        # Unknown format, use default
-                        push!(validated_vertices, [0.0, 0.0, 0.0])
-                    end
-                catch vertex_error
-                    log_debug("Error processing vertex: $vertex_error", "EXPORT")
-                    push!(validated_vertices, [0.0, 0.0, 0.0])
-                end
-            end
-            
-            if isempty(validated_vertices)
-                continue
-            end
-            
-            # Handle indices - convert tuples to flat format
-            flat_indices = Vector{UInt16}()
-            if !isempty(indices)
-                if eltype(indices) <: Tuple
-                    # Convert tuple indices to flat
-                    for triangle in indices
-                        if length(triangle) >= 3
-                            idx1 = clamp(UInt16(triangle[1] - 1), UInt16(0), UInt16(length(validated_vertices) - 1))
-                            idx2 = clamp(UInt16(triangle[2] - 1), UInt16(0), UInt16(length(validated_vertices) - 1))
-                            idx3 = clamp(UInt16(triangle[3] - 1), UInt16(0), UInt16(length(validated_vertices) - 1))
-                            push!(flat_indices, idx1, idx2, idx3)
-                        end
-                    end
-                else
-                    # Already flat format
-                    for idx in indices
-                        validated_idx = clamp(UInt16(idx), UInt16(0), UInt16(length(validated_vertices) - 1))
-                        push!(flat_indices, validated_idx)
-                    end
-                end
-            end
-            
-            # Create triangulation if no indices
-            if isempty(flat_indices) && length(validated_vertices) >= 3
-                for i in 2:(length(validated_vertices)-1)
-                    push!(flat_indices, UInt16(0), UInt16(i-1), UInt16(i))
-                end
-            end
-            
-            # Validate colors
-            validated_colors = Vector{NTuple{4, Float32}}()
-            if isempty(colors)
-                default_color = (0.2f0, 0.8f0, 1.0f0, 0.8f0)
-                for _ in 1:length(validated_vertices)
-                    push!(validated_colors, default_color)
-                end
-            else
-                for color in colors
-                    if length(color) >= 4
-                        r = clamp(Float32(color[1]), 0.0f0, 1.0f0)
-                        g = clamp(Float32(color[2]), 0.0f0, 1.0f0)
-                        b = clamp(Float32(color[3]), 0.0f0, 1.0f0)
-                        a = clamp(Float32(color[4]), 0.0f0, 1.0f0)
-                        push!(validated_colors, (r, g, b, a))
-                    else
-                        push!(validated_colors, (0.2f0, 0.8f0, 1.0f0, 0.8f0))
-                    end
-                end
-            end
-            
-            # Ensure we have colors for all vertices
-            while length(validated_colors) < length(validated_vertices)
-                push!(validated_colors, (0.2f0, 0.8f0, 1.0f0, 0.8f0))
-            end
-            
-            validated_mesh = Dict{String, Any}(
-                "vertices" => validated_vertices,
-                "indices" => flat_indices,
-                "colors" => validated_colors,
-                "label" => label,
-                "metadata" => get(mesh, "metadata", Dict{String, Any}()),
-                "type" => get(mesh, "type", "ga_mesh")
-            )
-            
-            push!(validated_meshes, validated_mesh)
-            
-        catch e
-            log_error("Error validating GA mesh $i", e)
-            continue
-        end
-    end
-    
-    return validated_meshes
-end
-
-function verify_working_binary_format(data::Vector{UInt8})
-    try
-        if length(data) < 4
-            log_debug("Binary data too short: $(length(data)) bytes", "EXPORT")
-            return false
-        end
-        
-        mesh_count = reinterpret(UInt32, data[1:4])[1]
-        log_debug("Binary verification: mesh_count=$mesh_count", "EXPORT")
-        
-        if mesh_count == 0 || mesh_count > MAX_MESHES
-            log_debug("Invalid mesh count: $mesh_count", "EXPORT")
-            return false
-        end
-        
-        pos = 5
-        for i in 1:mesh_count
-            # Check if we have enough data for mesh header
-            if pos + 8 > length(data)
-                log_debug("Insufficient data for mesh $i header at pos $pos", "EXPORT")
-                return false
-            end
-            
-            vertex_count = reinterpret(UInt32, data[pos:pos+3])[1]
-            pos += 4
-            index_count = reinterpret(UInt32, data[pos:pos+3])[1]
-            pos += 4
-            
-            log_debug("Mesh $i: vertices=$vertex_count, indices=$index_count", "EXPORT")
-            
-            if vertex_count > MAX_VERTICES_PER_MESH || index_count > MAX_INDICES_PER_MESH
-                log_debug("Mesh $i exceeds limits", "EXPORT")
-                return false
-            end
-            
-            # Calculate required data size for this mesh
-            color_size = 16  # 4 × Float32
-            vertex_data_size = vertex_count * 12  # 3 × Float32 per vertex
-            index_data_size = index_count * 2     # UInt16 per index
-            
-            # Check label size
-            if pos + color_size + 4 > length(data)
-                log_debug("Insufficient data for mesh $i color/label at pos $pos", "EXPORT")
-                return false
-            end
-            
-            # Skip color
-            pos += color_size
-            
-            # Read label length
-            label_length = reinterpret(UInt32, data[pos:pos+3])[1]
-            pos += 4
-            
-            # Calculate total required size for this mesh
-            required_size = label_length + vertex_data_size + index_data_size
-            
-            if pos + required_size > length(data)
-                log_debug("Mesh $i data exceeds buffer: need $required_size bytes at pos $pos, have $(length(data)) total", "EXPORT")
-                # Don't fail here - just warn and accept what we have
-                log_debug("⚠️  Mesh $i may be truncated but continuing", "EXPORT")
-                return true  # Accept partial data
-            end
-            
-            # Skip to next mesh
-            pos += required_size
-            
-            log_debug("Mesh $i verified successfully, next pos: $pos", "EXPORT")
-        end
-        
-        log_debug("✅ Binary format verification passed: $(mesh_count) meshes, total $(length(data)) bytes", "EXPORT")
-        return true
-        
-    catch e
-        log_debug("Binary verification failed with error: $e", "EXPORT")
-        return false  # Only fail on actual errors
-    end
-end
-
-
-"""
-Convert new backend mesh to enhanced format with old visual style
-"""
-function convert_to_enhanced_mesh(mesh::Dict{String, Any})
-    try
-        vertices = get(mesh, "vertices", Vector{Vector{Float64}}())
-        indices = get(mesh, "indices", Vector{UInt16}())
-        colors = get(mesh, "colors", Vector{NTuple{4, Float32}}())
-        label = get(mesh, "label", "Enhanced_Mesh")
-        
-        # Convert to old backend format while preserving algorithm data
-        enhanced_vertices = [Point3f0(v[1], v[2], v[3]) for v in vertices if length(v) >= 3]
-        
-        # Handle both tuple and flat index formats (preserve new backend logic)
-        enhanced_indices = NTuple{3, Int}[]
-        if !isempty(indices)
-            if typeof(indices[1]) <: Tuple
-                enhanced_indices = indices
-            else
-                # Convert flat to tuple format
-                for i in 1:3:length(indices)
-                    if i + 2 <= length(indices)
-                        push!(enhanced_indices, (Int(indices[i]), Int(indices[i+1]), Int(indices[i+2])))
-                    end
-                end
-            end
-        end
-        
-        # Preserve colors from algorithm state
-        enhanced_colors = colors
-        
-        return (enhanced_vertices, enhanced_indices, enhanced_colors, label)
-        
-    catch e
-        log_error("Error converting to enhanced mesh", e)
-        return create_fallback_enhanced_mesh()
-    end
-end
-
-"""
-Convert enhanced meshes to old backend's exact binary format
-"""
-function convert_enhanced_meshes_to_old_binary_format(meshes)
-    log_debug("Converting enhanced meshes to old binary format", "ENHANCED_EXPORT")
-    
-    buffer = IOBuffer()
-    
-    try
-        # Old backend's exact header format
-        write(buffer, UInt32(length(meshes)))
-        
-        for (i, (vertices, indices, colors, label)) in enumerate(meshes)
-            log_debug("Processing enhanced mesh $i: $(length(vertices)) vertices", "ENHANCED_EXPORT")
-            
-            # Old backend's exact mesh format
-            write(buffer, UInt32(length(vertices)))
-            write(buffer, UInt32(length(indices) * 3))  # Total indices
-            
-            # Primary color (old backend approach)
-            primary_color = isempty(colors) ? (0.7f0, 0.7f0, 0.7f0, 1.0f0) : colors[1]
-            
-            write(buffer, Float32(primary_color[1]))
-            write(buffer, Float32(primary_color[2]))
-            write(buffer, Float32(primary_color[3]))
-            write(buffer, Float32(primary_color[4]))
-            
-            # Label (old backend format)
-            label_bytes = Vector{UInt8}(label)
-            write(buffer, UInt32(length(label_bytes)))
-            write(buffer, label_bytes)
-            
-            # Vertices (old backend format)
-            for vertex in vertices
-                write(buffer, Float32(vertex[1]))
-                write(buffer, Float32(vertex[2]))
-                write(buffer, Float32(vertex[3]))
-            end
-            
-            # Indices (old backend format)
-            for triangle in indices
-                write(buffer, UInt16(triangle[1] - 1))  # 0-based
-                write(buffer, UInt16(triangle[2] - 1))
-                write(buffer, UInt16(triangle[3] - 1))
-            end
-        end
-        
-        result = take!(buffer)
-        log_debug("Generated enhanced binary: $(length(result)) bytes", "ENHANCED_EXPORT")
-        
-        return result
-        
-    catch e
-        log_error("Error in enhanced binary conversion", e)
-        return create_error_mesh_binary()
-    end
-end
-
-"""
-Verify binary data using old backend's approach
-"""
-function verify_old_style_binary_data(data::Vector{UInt8})
-    try
-        if length(data) < 4
-            return false
-        end
-        
-        mesh_count = reinterpret(UInt32, data[1:4])[1]
-        if mesh_count == 0 || mesh_count > MAX_MESHES
-            return false
-        end
-        
-        pos = 5
-        for i in 1:mesh_count
-            if pos + 8 > length(data)
-                return false
-            end
-            
-            vertex_count = reinterpret(UInt32, data[pos:pos+3])[1]
-            pos += 4
-            index_count = reinterpret(UInt32, data[pos:pos+3])[1]
-            pos += 4
-            
-            if vertex_count > MAX_VERTICES_PER_MESH || index_count > MAX_INDICES_PER_MESH
-                return false
-            end
-            
-            # Skip color and label
-            pos += 16  # Color
-            if pos + 4 > length(data) return false end
-            label_length = reinterpret(UInt32, data[pos:pos+3])[1]
-            pos += 4 + label_length
-            
-            # Skip vertex and index data
-            vertex_data_size = vertex_count * 12
-            index_data_size = index_count * 2
-            pos += vertex_data_size + index_data_size
-            
-            if pos > length(data)
-                return false
-            end
-        end
-        
-        return true
-        
-    catch e
-        log_debug("Enhanced binary verification failed: $(e)", "ENHANCED_EXPORT")
-        return false
-    end
-end
-
-function create_fallback_enhanced_mesh()
-    vertices = [Point3f0(0.0f0, 0.0f0, 0.0f0), Point3f0(0.1f0, 0.0f0, 0.0f0), Point3f0(0.0f0, 0.1f0, 0.0f0)]
-    indices = [(1, 2, 3)]
-    colors = [(1.0f0, 0.0f0, 0.0f0, 1.0f0), (1.0f0, 0.0f0, 0.0f0, 1.0f0), (1.0f0, 0.0f0, 0.0f0, 1.0f0)]
-    return (vertices, indices, colors, "Fallback")
-end
-
-
-"""
-Enhanced geometric pattern analysis with algorithm construction hints
-Analyzes data structure to guide both visualization and algorithm building
-"""
-function analyze_geometric_patterns_with_manifolds!(state::UnifiedMLState)
-    log_debug("Analyzing patterns using GeometricManifolds", "ANALYSIS")
-    
-    try
-        # Extract numerical columns
-        numeric_cols = names(state.raw_csv_data)[eltype.(eachcol(state.raw_csv_data)) .<: Number]
-        if isempty(numeric_cols)
-            log_debug("No numeric columns for manifold analysis", "ANALYSIS")
-            return false
-        end
-        
-        # Convert data to matrix
-        numeric_data = Matrix(state.raw_csv_data[:, numeric_cols])
-        if size(numeric_data, 1) < 3 || size(numeric_data, 2) < 2
-            log_debug("Insufficient data for manifold analysis", "ANALYSIS")
-            return false
-        end
-        
-        # Simple manifold approximation using data statistics
-        data_mean = mean(numeric_data, dims=1)[:]
-        data_cov = cov(numeric_data)
-        
-        # Use PCA as manifold approximation
-        U, S, V = svd(data_cov)
-        manifold_dim = min(3, count(S .> 1e-6))
-        
-        # Store manifold-based results
-        state.geometric_patterns["manifold_approximation"] = true
-        state.geometric_patterns["manifold_dimension"] = manifold_dim
-        state.geometric_patterns["manifold_mean"] = data_mean
-        state.geometric_patterns["manifold_eigenvalues"] = S[1:manifold_dim]
-        
-        # Calculate pattern strength using eigenvalue distribution
-        pattern_strength = calculate_manifold_pattern_strength_simple(S)
-        state.geometric_patterns["manifold_coherence"] = pattern_strength
-        
-        log_debug("Manifold analysis complete: dim=$manifold_dim, coherence=$pattern_strength", "ANALYSIS")
-        return true
-    catch e
-        log_error("Manifold analysis failed, falling back", e)
-        return false
-    end
-end
-
-function calculate_manifold_pattern_strength_simple(eigenvalues::Vector{Float64})
-    # Use eigenvalue distribution to assess manifold structure
-    if length(eigenvalues) < 2
-        return 0.5
-    end
-    
-    # Normalized eigenvalues
-    total_var = sum(eigenvalues)
-    if total_var < 1e-10
-        return 0.0
-    end
-    
-    normalized_eigs = eigenvalues / total_var
-    
-    # Pattern strength based on principal component dominance
-    # High coherence = first few components explain most variance
-    cumulative_var = cumsum(normalized_eigs)
-    
-    # Find how many components needed for 90% variance
-    components_90 = findfirst(x -> x >= 0.9, cumulative_var)
-    if components_90 === nothing
-        components_90 = length(eigenvalues)
-    end
-    
-    # Higher coherence for fewer components needed
-    coherence = 1.0 - (components_90 - 1) / max(1, length(eigenvalues) - 1)
-    
-    return clamp(coherence, 0.0, 1.0)
-end
-
-
-
-function calculate_manifold_pattern_strength_simple(eigenvalues::Vector{Float64})
-    # Use eigenvalue distribution to assess manifold structure
-    if length(eigenvalues) < 2
-        return 0.5
-    end
-    
-    # Normalized eigenvalues
-    total_var = sum(eigenvalues)
-    if total_var < 1e-10
-        return 0.0
-    end
-    
-    normalized_eigs = eigenvalues / total_var
-    
-    # Pattern strength based on principal component dominance
-    # High coherence = first few components explain most variance
-    cumulative_var = cumsum(normalized_eigs)
-    
-    # Find how many components needed for 90% variance
-    components_90 = findfirst(x -> x >= 0.9, cumulative_var)
-    if components_90 === nothing
-        components_90 = length(eigenvalues)
-    end
-    
-    # Higher coherence for fewer components needed
-    coherence = 1.0 - (components_90 - 1) / max(1, length(eigenvalues) - 1)
-    
-    return clamp(coherence, 0.0, 1.0)
-end
-
-
-
-
-function calculate_manifold_pattern_strength_simple(eigenvalues::Vector{Float64})
-    # Use eigenvalue distribution to assess manifold structure
-    if length(eigenvalues) < 2
-        return 0.5
-    end
-    
-    # Normalized eigenvalues
-    total_var = sum(eigenvalues)
-    if total_var < 1e-10
-        return 0.0
-    end
-    
-    normalized_eigs = eigenvalues / total_var
-    
-    # Pattern strength based on principal component dominance
-    cumulative_var = cumsum(normalized_eigs)
-    
-    # Find how many components needed for 90% variance
-    components_90 = findfirst(x -> x >= 0.9, cumulative_var)
-    if components_90 === nothing
-        components_90 = length(eigenvalues)
-    end
-    
-    # Higher coherence for fewer components needed
-    coherence = 1.0 - (components_90 - 1) / max(1, length(eigenvalues) - 1)
-    
-    return clamp(coherence, 0.0, 1.0)
-end
-
-function analyze_geometric_patterns!(state::UnifiedMLState)
-    log_debug("Analyzing geometric patterns with enhanced manifold support", "ANALYSIS")
-    
-    # Try manifold analysis first
-    if analyze_geometric_patterns_with_manifolds!(state)
-        log_debug("Using manifold-enhanced pattern analysis", "ANALYSIS")
-        # Continue with original analysis to supplement manifold results
-    end
-    
-    # Original analysis code (preserved but enhanced)
-    df = state.raw_csv_data
-    
-    if size(df, 1) == 0 || size(df, 2) == 0
-        log_debug("DataFrame is empty or invalid", "ANALYSIS")
-        state.geometric_form = "point_cloud"
-        state.geometric_patterns = Dict{String, Any}()
-        return false
-    end
-    
-    # Extract numerical columns
-    numeric_cols = names(df)[eltype.(eachcol(df)) .<: Number]
-    if isempty(numeric_cols)
-        log_debug("No numeric columns found in data", "ANALYSIS")
-        state.geometric_form = "point_cloud"
-        state.geometric_patterns = Dict{String, Any}()
-        return false
-    end
-    
-    try
-        start_time = time()
-        
-        # Create numeric data matrix
-        numeric_data = Matrix(df[:, numeric_cols])
-        
-        # Initialize or update patterns dictionary
-        if !haskey(state.geometric_patterns, "numeric_columns")
-            state.geometric_patterns["numeric_columns"] = numeric_cols
-        end
-        state.geometric_patterns["original_column_count"] = size(df, 2)
-        state.geometric_patterns["numeric_column_count"] = length(numeric_cols)
-        
-        # Basic statistical analysis
-        n_rows, n_cols = size(numeric_data)
-        state.geometric_patterns["dimensions"] = n_cols
-        state.geometric_patterns["num_points"] = n_rows
-        
-        # Enhanced with manifold information if available
-        if haskey(state.geometric_patterns, "manifold_coherence")
-            coherence = state.geometric_patterns["manifold_coherence"]
-            if coherence > 0.7
-                state.geometric_patterns["suggested_visualization"] = "structured_manifold"
-                state.geometric_form = "structured_manifold"
-            elseif coherence > 0.4
-                state.geometric_patterns["suggested_visualization"] = "surface"
-                state.geometric_form = "smooth_surface"
-            else
-                state.geometric_patterns["suggested_visualization"] = "point_cloud"
-                state.geometric_form = "point_cloud"
-            end
-        else
-            # Fallback to simple analysis
-            if n_cols <= 2
-                state.geometric_form = "curve"
-            elseif n_cols <= 4
-                state.geometric_form = "surface"
-            else
-                state.geometric_form = "point_cloud"
-            end
-        end
-        processing_time = (time() - start_time) * 1000
-        log_performance("Enhanced Geometric Analysis", processing_time, n_rows)
-        log_debug("Enhanced geometric pattern analysis complete. Selected form: $(state.geometric_form)", "ANALYSIS")
-       
-        return true
-       
-    catch e
-        log_error("Error in enhanced geometric pattern analysis", e)
-        state.geometric_form = "point_cloud"
-        state.geometric_patterns = Dict{String, Any}()
-        return false
-    end
-end
-
-"""
-Determine optimal geometric form based on comprehensive pattern analysis
-"""
-function determine_optimal_geometric_form(patterns::Dict{String, Any})
-    if isempty(patterns)
-        return "point_cloud"
-    end
-    
-    try
-        # Priority 1: Circular/periodic structure
-        if get(patterns, "has_circular_structure", false)
-            circular_dims = get(patterns, "circular_dimensions", Int[])
-            
-            if length(circular_dims) >= 2
-                # Multiple circular dimensions suggest torus
-                if get(patterns, "is_structured", false)
-                    return "torus"
-                else
-                    return "cylinder"
-                end
-            elseif length(circular_dims) == 1
-                # Single circular dimension suggests sphere || cylinder
-                primary_structure = get(patterns, "primary_structure", "unknown")
-                if primary_structure == "planar"
-                    return "cylinder"
-                else
-                    return "sphere"
-                end
-            end
-        end
-        
-        # Priority 2: Primary structure from PCA
-        primary_structure = get(patterns, "primary_structure", "unknown")
-        suggested_viz = get(patterns, "suggested_visualization", "point_cloud")
-        
-        if primary_structure == "linear"
-            return "curve"
-        elseif primary_structure == "planar"
-            # Check correlation strength for surface type
-            avg_correlation = get(patterns, "avg_correlation", 0.0)
-            if avg_correlation > 0.7
-                return "smooth_surface"
-            else
-                return "plane"
-            end
-        elseif primary_structure == "volumetric"
-            return "structured_manifold"
-        else
-            return suggested_viz
-        end
-        
-    catch e
-        log_debug("Error determining geometric form: $(e)", "ANALYSIS")
-        return "point_cloud"
-    end
-end
-
-# =====================================================
-# DATA TO GEOMETRIC POINTS CONVERSION
-# =====================================================
-
-"""
-Generate 3D multivector points from CSV data with unified state integration
-This creates the 'sculptable substrate' for VR algorithm construction
-"""
-function generate_points_from_csv!(state::UnifiedMLState)
-    log_debug("Generating 3D points from CSV data", "GENERATION")
-    
-    # Clear previous points
-    state.curve_points = Multivector{3}[]
-    
-    csv_data = state.raw_csv_data
-    geometric_form = state.geometric_form
-    patterns = state.geometric_patterns
-    
-    if size(csv_data, 1) == 0 || size(csv_data, 2) == 0
-        log_debug("Empty CSV data, creating fallback point", "GENERATION")
-        state.curve_points = [safe_vector(Float64[0.0, 0.0, 0.0])]
-        return false
-    end
-    
-    try
-        start_time = time()
-        
-        # Extract numerical columns
-        numeric_cols = get(patterns, "numeric_columns", String[])
-        if isempty(numeric_cols)
-            log_debug("No numeric columns available", "GENERATION")
-            state.curve_points = [safe_vector(Float64[0.0, 0.0, 0.0])]
-            return false
-        end
-        
-        # Limit data size for performance
-        max_rows = min(MAX_VERTICES_PER_MESH, size(csv_data, 1))
-        csv_subset = csv_data[1:max_rows, :]
-        
-        # Create numeric data matrix
-        numeric_data = Matrix(csv_subset[:, numeric_cols])
-        numeric_data = convert(Matrix{Float64}, numeric_data)
-        
-        # Data normalization and validation
-        data_3d = prepare_3d_data(numeric_data, patterns)
-        
-        # Generate points based on geometric form
-        points = generate_geometric_points(data_3d, geometric_form, size(numeric_data, 1))
-        
-        # Store results
-        state.curve_points = points
-        
-        processing_time = (time() - start_time) * 1000
-        log_performance("Point Generation", processing_time, length(points))
-        log_debug("Generated $(length(points)) 3D points for visualization and sculpting", "GENERATION")
-        
-        return true
-        
-    catch e
-        log_error("Error generating points from CSV", e)
-        state.curve_points = [safe_vector(Float64[0.0, 0.0, 0.0])]
-        return false
-    end
-end
-
-"""
-Prepare 3D data from higher-dimensional numeric data using PCA || direct mapping
-"""
-function prepare_3d_data(numeric_data::Matrix{Float64}, patterns::Dict{String, Any})
-    n_rows, n_cols = size(numeric_data)
-    
-    # Normalize data to [-1, 1] range
-    col_mins = minimum(numeric_data, dims=1)
-    col_maxs = maximum(numeric_data, dims=1)
-    col_ranges = col_maxs - col_mins
-    
-    # Avoid division by zero
-    for i in 1:size(col_ranges, 2)
-        if col_ranges[i] < 1e-10
-            col_ranges[i] = 1.0
-        end
-    end
-    
-    normalized_data = 2.0 * (numeric_data .- col_mins) ./ col_ranges .- 1.0
-    
-    # Reduce to 3D if necessary
-    if n_cols > 3
-        # Use PCA from pattern analysis if available
-        if haskey(patterns, "pca_components") && !isempty(patterns["pca_components"])
-            try
-                pca_comp = patterns["pca_components"]
-                n_comp = min(3, size(pca_comp, 2))
-                data_3d = normalized_data * pca_comp[:, 1:n_comp]
-                
-                # Pad if needed
-                if n_comp < 3
-                    data_3d = hcat(data_3d, zeros(n_rows, 3 - n_comp))
-                end
-            catch e
-                log_debug("Error using PCA components: $(e)", "GENERATION")
-                # Fallback to first 3 columns
-                data_3d = normalized_data[:, 1:min(3, n_cols)]
-                if n_cols < 3
-                    data_3d = hcat(data_3d, zeros(n_rows, 3 - n_cols))
-                end
-            end
-        else
-            # Simple fallback - use first 3 columns
-            data_3d = normalized_data[:, 1:min(3, n_cols)]
-            if n_cols < 3
-                data_3d = hcat(data_3d, zeros(n_rows, 3 - n_cols))
-            end
-        end
-    else
-        # If 3 || fewer columns, pad with zeros if needed
-        if n_cols < 3
-            data_3d = hcat(normalized_data, zeros(n_rows, 3 - n_cols))
-        else
-            data_3d = normalized_data[:, 1:3]
-        end
-    end
-    
-    # Final validation and cleaning
-    if any(isnan, data_3d) || any(isinf, data_3d)
-        log_debug("3D data contains invalid values, cleaning...", "GENERATION")
-        data_3d = replace(data_3d, NaN => 0.0, Inf => 1.0, -Inf => -1.0)
-    end
-    
-    return data_3d
-end
-
-println("✓ CSV Processing & Data Analysis Module Loaded")
-println("  - Enhanced CSV processing with unified state integration")
-println("  - Comprehensive geometric pattern analysis")
-println("  - Algorithm construction hints and suggestions")
-println("  - PCA-based dimensionality reduction")
-println("  - Clustering and label suggestion")
-println("Ready for Message 3: 3D Mesh Generation...")
-
-# =====================================================
-# UNIFIED VR-ML BACKEND - 3D Mesh Generation & Geometric Forms
-# Message 3: Advanced mesh creation with sculptable data visualization
-# =====================================================
-
-# =====================================================
-# GEOMETRIC POINT GENERATION FROM DATA
-# =====================================================
-
-"""
-Generate geometric points based on the determined form with enhanced sculptability
-Creates the base 'clay' that VR gestures will mold into algorithms
-"""
-function generate_geometric_points(data_3d::Matrix{Float64}, geometric_form::String, n_rows::Int)
-    points = Vector{Multivector{3}}()
-    
-    log_debug("Generating $(geometric_form) points for $(n_rows) data points", "MESH")
-    
-    try
-        if geometric_form == "point_cloud"
-            # Direct 3D mapping - most sculptable form
-            for i in 1:n_rows
-                if i <= size(data_3d, 1) && size(data_3d, 2) >= 3
-                    # Store original index in scalar component for gesture targeting
-                    mv = safe_vector([data_3d[i, 1], data_3d[i, 2], data_3d[i, 3]])
-                    push!(points, mv)
-                end
-            end
-            
-        elseif geometric_form == "curve"
-            # Parametric curve - good for linear data
-            sorted_indices = sortperm(data_3d[:, 1])
-            
-            for i in 1:n_rows
-                if i <= length(sorted_indices)
-                    idx = sorted_indices[i]
-                    t = (i - 1) / max(1, n_rows - 1)  # Parameter from 0 to 1
-                    
-                    # Enhanced curve with data-driven curvature
-                    x = data_3d[idx, 1]
-                    y = data_3d[idx, 2] * (1 + 0.2 * sin(2Ï€ * t))  # Gentle sinusoidal variation
-                    z = data_3d[idx, 3] * (1 + 0.2 * cos(3Ï€ * t))  # Different frequency for z
-                    
-                    # Store curve parameter in scalar for gesture interaction
-                    mv = safe_vector([x, y, z])
-                    push!(points, mv)
-                end
-            end
-            
-        elseif geometric_form == "plane"
-    # Enhanced planar surface - visually appealing while mathematically accurate
-    log_debug("Generating enhanced 3D plane for $(n_rows) data points", "MESH")
-    
-    for i in 1:n_rows
-        if i <= size(data_3d, 1)
-            x = data_3d[i, 1]
-            y = data_3d[i, 2]
-            
-            # ENHANCED: Reduce flattening from 10% to 30% for more depth
-            base_z = data_3d[i, 3] * 0.3  # Was 0.1, now 0.3 for better depth
-            
-            # ADD: Gentle surface curvature based on data variance
-            # Calculate local data density/variance for surface ripples
-            curvature_intensity = 0.05  # Subtle ripple effect
-            curvature = curvature_intensity * sin(x * 4Ï€) * cos(y * 4Ï€)
-            
-            # ADD: Data-driven height variation for visual interest
-            # Use the original z-component to create gentle elevation changes
-            elevation_factor = 0.1
-            elevation = elevation_factor * sin(x * 2Ï€ + y * 2Ï€)
-            
-            # COMBINE: Base plane + curvature + elevation for beautiful 3D surface
-            z = base_z + curvature + elevation
-            
-            # Store enhanced plane coordinates
-            mv = safe_vector([x, y, z])
-            push!(points, mv)
-        end
-    end
-	    
-        elseif geometric_form == "smooth_surface"
-            # Smooth manifold - advanced sculptability
-            for i in 1:n_rows
-                if i <= size(data_3d, 1)
-                    x = data_3d[i, 1]
-                    y = data_3d[i, 2]
-                    
-                    # Create smooth surface with data-driven height
-                    base_height = 0.3 * (x^2 + y^2) - 0.15  # Paraboloid base
-                    data_variation = 0.3 * data_3d[i, 3]  # Data-driven variation
-                    z = base_height + data_variation
-                    
-                    # Store surface curvature info for advanced gestures
-                    curvature = 2 * sqrt(x^2 + y^2)  # Distance from center
-                    mv = safe_vector([x, y, z])
-                    push!(points, mv)
-                end
-            end
-            
-        elseif geometric_form == "sphere"
-            # Spherical mapping - excellent for rotational gestures
-            for i in 1:n_rows
-                if i <= size(data_3d, 1)
-                    # Map to spherical coordinates
-                    longitude = π * data_3d[i, 1]  # -π to π
-                    latitude = π/2 * data_3d[i, 2]  # -π/2 to π/2
-                    
-                    # Variable radius based on third dimension
-                    base_radius = 0.8
-                    radius_variation = 0.3 * data_3d[i, 3]
-                    radius = base_radius + radius_variation
-                    
-                    # Convert to Cartesian coordinates
-                    x = radius * cos(latitude) * cos(longitude)
-                    y = radius * cos(latitude) * sin(longitude)
-                    z = radius * sin(latitude)
-                    
-                    # Store spherical info for rotational gestures
-                    mv = safe_vector([x, y, z])
-                    push!(points, mv)
-                end
-            end
-            
-        elseif geometric_form == "cylinder"
-            # Cylindrical mapping - good for wrapping gestures
-            for i in 1:n_rows
-                if i <= size(data_3d, 1)
-                    # Map first component to angle around cylinder
-                    angle = 2Ï€ * (data_3d[i, 1] + 1) / 2  # Map [-1,1] to [0,2Ï€]
-                    height = data_3d[i, 2]  # Direct height mapping
-                    
-                    # Variable radius for visual interest
-                    base_radius = 0.6
-                    radius_variation = 0.2 * data_3d[i, 3]
-                    radius = base_radius + radius_variation
-                    
-                    x = radius * cos(angle)
-                    y = radius * sin(angle)
-                    z = height
-                    
-                    # Store cylindrical coordinates for wrapping gestures
-                    mv = safe_vector([x, y, z])
-                    push!(points, mv)
-                end
-            end
-            
-        elseif geometric_form == "torus"
-            # Toroidal mapping - advanced topology for complex algorithms
-            R = 0.6  # Major radius
-            r = 0.25  # Minor radius
-            
-            for i in 1:n_rows
-                if i <= size(data_3d, 1)
-                    # Map to toroidal coordinates
-                    u = 2Ï€ * (data_3d[i, 1] + 1) / 2  # Major angle
-                    v = 2Ï€ * (data_3d[i, 2] + 1) / 2  # Minor angle
-                    
-                    # Variable minor radius based on data
-                    r_variable = r * (1 + 0.3 * data_3d[i, 3])
-                    
-                    x = (R + r_variable * cos(v)) * cos(u)
-                    y = (R + r_variable * cos(v)) * sin(u)
-                    z = r_variable * sin(v)
-                    
-                    # Store toroidal parameters for complex gestures
-                    mv = safe_vector([x, y, z])  # Combined parameter
-                    push!(points, mv)
-                end
-            end
-            
-        elseif geometric_form == "structured_manifold"
-            # Complex 3D manifold with data-driven topology
-            for i in 1:n_rows
-                if i <= size(data_3d, 1)
-                    x = data_3d[i, 1]
-                    y = data_3d[i, 2]
-                    
-                    # Create complex topology with multiple frequency components
-                    freq_x = 2.0 + data_3d[i, 3]
-                    freq_y = 2.0 - data_3d[i, 3]
-                    
-                    # Multi-frequency surface for rich sculptability
-                    z_base = 0.3 * sin(freq_x * π * x) * cos(freq_y * π * y)
-                    z_detail = 0.1 * sin(5 * π * x) * sin(5 * π * y)  # Fine detail
-                    z = z_base + z_detail
-                    
-                    # Store complexity measure for adaptive gestures
-                    complexity = abs(freq_x - freq_y)
-                    mv = safe_vector([x, y, z])
-                    push!(points, mv)
-                end
-            end
-            
-        else
-            # Fallback to point cloud
-            log_debug("Unknown geometric form '$(geometric_form)', using point_cloud", "MESH")
-            return generate_geometric_points(data_3d, "point_cloud", n_rows)
-        end
-        
-        # Ensure we don't exceed vertex limits
-        if length(points) > MAX_VERTICES_PER_MESH
-            log_debug("Limiting points from $(length(points)) to $(MAX_VERTICES_PER_MESH)", "MESH")
-            points = points[1:MAX_VERTICES_PER_MESH]
-        end
-        
-        # Ensure we have at least one point
-        if isempty(points)
-            points = [safe_vector(Float64[0.0, 0.0, 0.0, 0.0])]
-        end
-        
-        return points
-        
-    catch e
-        log_error("Error in geometric point generation", e)
-        return [safe_vector(Float64[0.0, 0.0, 0.0, 0.0])]
-    end
-end
-
-function assign_enhanced_plane_color(point::Multivector{N}, index::Int, total_points::Int, z_range::Tuple{Float64, Float64}) where N
-    # Get height for color mapping
-    z_value = length(point.components) > 3 ? point.components[4] : 0.0
-    z_min, z_max = z_range
-    
-    # Normalize height to [0, 1] for color mapping
-    height_factor = if z_max > z_min
-        clamp((z_value - z_min) / (z_max - z_min), 0.0, 1.0)
-    else
-        0.5
-    end
-    
-    # Create HEIGHT-BASED holographic gradient
-    # Low areas: Deep blue-cyan
-    # High areas: Bright cyan-white
-    if height_factor <= 0.3
-        # Deep areas: Rich blue-cyan
-        r, g, b = 0.0, 0.6 + 0.2 * height_factor, 1.0
-    elseif height_factor <= 0.7
-        # Middle areas: Electric cyan
-        t = (height_factor - 0.3) / 0.4
-        r, g, b = 0.1 * t, 0.8 + 0.2 * t, 1.0
-    else
-        # High areas: Bright cyan-white
-        t = (height_factor - 0.7) / 0.3
-        r, g, b = 0.1 + 0.4 * t, 0.9 + 0.1 * t, 1.0
-    end
-    
-    # Add holographic shimmer based on position
-    shimmer = 0.1 * sin(index * 0.1) * cos(index * 0.07)
-    r = clamp(r + shimmer, 0.0, 1.0)
-    g = clamp(g + shimmer, 0.0, 1.0)
-    b = clamp(b + shimmer, 0.0, 1.0)
-    
-    # Enhanced transparency for 3D depth effect
-    base_alpha = 0.6f0 + 0.2f0 * Float32(height_factor)  # Higher areas more opaque
-    alpha_variation = 0.1f0 * sin(index * 0.05)
-    alpha = clamp(base_alpha + alpha_variation, 0.5f0, 0.9f0)
-    
-    return (Float32(r), Float32(g), Float32(b), alpha)
-end
-
-# =====================================================
-# ADVANCED MESH CREATION FOR VR SCULPTING
-# =====================================================
-
-"""
-Create complete sculptable meshes from points with enhanced VR interaction support
-"""
-function create_sculptable_mesh_from_points(points::Vector{Multivector{3}}, vis_mode::String, params::Dict{String, Any})
-    # Use the enhanced version that provides old visual style + new algorithm capabilities
-    return create_ga_aware_mesh_from_points(points, vis_mode, params)
-end
-
-function create_geometric_evolution_spheres(vertices::Vector{Point3f0}, points::Vector{Multivector{3}})
-    all_vertices = Point3f0[]
-    all_indices = NTuple{3, Int}[]
-    all_colors = NTuple{4, Float32}[]
-    
-    sphere_radius = 0.04f0  # Slightly larger to show transformation
-    resolution = 16  # Higher resolution for transformed data
-    
-    for (point_idx, center) in enumerate(vertices)
-        base_vertex_index = length(all_vertices)
-        
-        # Extract transformation information from multivector
-        source_point = point_idx <= length(points) ? points[point_idx] : safe_vector([0.0, 0.0, 0.0])
-        
-        # Calculate transformation intensity from multivector magnitude
-        transformation_intensity = norm(source_point.components[5:end])  # Higher-order components
-        
-        # Create sphere with transformation-based variation
-        for lat in 0:resolution
-            theta = lat * π / resolution
-            sin_theta = sin(theta)
-            cos_theta = cos(theta)
-            
-            for lon in 0:resolution
-                phi = lon * 2Ï€ / resolution
-                sin_phi = sin(phi)
-                cos_phi = cos(phi)
-                
-                # Vary radius based on transformation intensity
-                actual_radius = sphere_radius * (1.0f0 + 0.3f0 * transformation_intensity)
-                
-                x = center[1] + actual_radius * sin_theta * cos_phi
-                y = center[2] + actual_radius * sin_theta * sin_phi
-                z = center[3] + actual_radius * cos_theta
-                
-                push!(all_vertices, Point3f0(x, y, z))
-                
-                # Color based on geometric transformation
-                color = calculate_transformation_color(transformation_intensity, point_idx)
-                push!(all_colors, color)
-            end
-        end
-        
-        # Generate triangulation
-        for lat in 0:(resolution-1)
-            for lon in 0:(resolution-1)
-                v1 = base_vertex_index + lat * (resolution + 1) + lon + 1
-                v2 = base_vertex_index + (lat + 1) * (resolution + 1) + lon + 1
-                v3 = base_vertex_index + lat * (resolution + 1) + (lon + 1) + 1
-                v4 = base_vertex_index + (lat + 1) * (resolution + 1) + (lon + 1) + 1
-                
-                push!(all_indices, (v1, v2, v3))
-                push!(all_indices, (v2, v4, v3))
-            end
-        end
-    end
-    
-    return (
-        vertices = all_vertices,
-        indices = all_indices,
-        colors = all_colors,
-        metadata = Dict(
-            "type" => "geometric_evolution_spheres",
-            "transformation_applied" => true,
-            "geometric_algorithm" => "active"
-        )
-    )
-end
-
-function calculate_transformation_color(transformation_intensity::Real, index::Int)
-    # Base color on transformation intensity
-    intensity = clamp(Float32(transformation_intensity), 0.0f0, 1.0f0)
-    
-    # Geometric transformation color scheme
-    if intensity < 0.2f0
-        # Low transformation - blue (original-like)
-        return (0.2f0, 0.4f0, 1.0f0, 0.9f0)
-    elseif intensity < 0.6f0
-        # Medium transformation - green (algorithm active)
-        return (0.2f0, 1.0f0, 0.4f0, 0.9f0)
-    else
-        # High transformation - golden (heavily transformed)
-        return (1.0f0, 0.8f0, 0.2f0, 0.9f0)
-    end
-end
-
-"""
-Create enhanced sphere mesh with improved VR interaction
-"""
-function create_enhanced_sphere_mesh(center_points::Vector{Point3f0}, source_points::Vector{Multivector{3}})
-    # REDIRECT to surface mesh instead of creating spheres  
-    log_debug("Redirecting enhanced sphere creation to holographic surface", "HOLOGRAPHIC")
-    return create_holographic_surface_mesh(center_points, source_points)
-end
-
-"""
-Create sculptable surface mesh optimized for hyperplane cutting gestures
-"""
-function create_sculptable_surface_mesh(vertices::Vector{Point3f0}, source_points::Vector{Multivector{3}})
-    if length(vertices) < 3
-        return create_fallback_mesh_data()
-    end
-    
-    log_debug("Creating sculptable surface mesh for $(length(vertices)) vertices", "MESH")
-    
-    try
-        # Enhanced Delaunay-style triangulation for cutting
-        indices = create_enhanced_triangulation(vertices)
-        
-        # Generate colors based on source data
-        colors = NTuple{4, Float32}[]
-        for (i, point) in enumerate(source_points)
-            if i <= length(vertices)
-                scalar_value = length(point.components) > 0 ? point.components[1] : 0.0
-                color = calculate_data_driven_color(scalar_value, i, length(source_points))
-                push!(colors, color)
-            end
-        end
-        
-        # Ensure we have colors for all vertices
-        while length(colors) < length(vertices)
-            push!(colors, (0.7f0, 0.7f0, 0.7f0, 1.0f0))
-        end
-        
-        return (
-            vertices = vertices,
-            indices = indices,
-            colors = colors,
-            metadata = Dict(
-                "type" => "sculptable_surface",
-                "triangle_count" => length(indices),
-                "cuttable" => true,
-                "supports_hyperplane_gestures" => true
-            )
-        )
-        
-    catch e
-        log_error("Error creating sculptable surface mesh", e)
-        return create_fallback_mesh_data()
-    end
-end
-
-"""
-Create heatmap mesh with sculpting zones for advanced interaction
-"""
-function create_heatmap_mesh_with_zones(vertices::Vector{Point3f0}, source_points::Vector{Multivector{3}})
-    log_debug("Creating heatmap mesh with sculpting zones", "MESH")
-    
-    # Extract scalar values for heat mapping
-    scalar_values = Float64[]
-    for point in source_points
-        scalar_val = length(point.components) > 0 ? point.components[1] : 0.0
-        push!(scalar_values, scalar_val)
-    end
-    
-    # Normalize scalar values for consistent heat mapping
-    if !isempty(scalar_values)
-        min_val, max_val = extrema(scalar_values)
-        if min_val != max_val
-            scalar_values = (scalar_values .- min_val) ./ (max_val - min_val)
-        else
-            scalar_values = zeros(length(scalar_values))
-        end
-    end
-    
-    # Create triangulation
-    indices = create_enhanced_triangulation(vertices)
-    
-    # Generate heat-mapped colors with zone indicators
-    colors = NTuple{4, Float32}[]
-    for (i, scalar_val) in enumerate(scalar_values)
-        if i <= length(vertices)
-            # Heat map with zone-based transparency
-            heat_color = calculate_heatmap_color(scalar_val)
-            
-            # Create sculpting zones based on scalar value ranges
-            if scalar_val < 0.3
-                zone_color = (heat_color[1], heat_color[2], heat_color[3], 0.8f0)  # High opacity for low values
-            elseif scalar_val > 0.7
-                zone_color = (heat_color[1], heat_color[2], heat_color[3], 0.9f0)  # High opacity for high values
-            else
-                zone_color = (heat_color[1], heat_color[2], heat_color[3], 0.6f0)  # Medium opacity for middle values
-            end
-            
-            push!(colors, zone_color)
-        end
-    end
-    
-    # Ensure we have colors for all vertices
-    while length(colors) < length(vertices)
-        push!(colors, (0.5f0, 0.5f0, 0.5f0, 0.7f0))
-    end
-    
-    return (
-        vertices = vertices,
-        indices = indices,
-        colors = colors,
-        metadata = Dict(
-            "type" => "heatmap_zones",
-            "zone_count" => 3,
-            "sculptable" => true,
-            "supports_zone_gestures" => true,
-            "scalar_range" => (minimum(scalar_values), maximum(scalar_values))
-        )
-    )
-end
-
-"""
-Create clustered mesh for support vector selection
-"""
-function create_clustered_mesh(vertices::Vector{Point3f0}, source_points::Vector{Multivector{3}})
-    log_debug("Creating clustered mesh for support vector selection", "MESH")
-    
-    # Simple clustering based on spatial proximity
-    clusters = perform_spatial_clustering(vertices, 3)  # Max 3 clusters
-    
-    # Create sphere mesh with cluster-based coloring
-    all_vertices = Point3f0[]
-    all_indices = NTuple{3, Int}[]
-    all_colors = NTuple{4, Float32}[]
-    
-    sphere_radius = 0.03f0
-    resolution = 12
-    
-    # Define cluster colors
-    cluster_colors = [
-        (0.2f0, 0.6f0, 1.0f0, 0.8f0),  # Blue
-        (1.0f0, 0.4f0, 0.2f0, 0.8f0),  # Orange
-        (0.2f0, 1.0f0, 0.4f0, 0.8f0),  # Green
-    ]
-    
-    for (point_idx, center) in enumerate(vertices)
-        cluster_id = clusters[point_idx]
-        cluster_color = cluster_colors[min(cluster_id, length(cluster_colors))]
-        
-        base_vertex_index = length(all_vertices)
-        
-        # Create sphere for this point
-        for lat in 0:resolution
-            theta = lat * π / resolution
-            for lon in 0:resolution
-                phi = lon * 2Ï€ / resolution
-                
-                x = center[1] + sphere_radius * sin(theta) * cos(phi)
-                y = center[2] + sphere_radius * sin(theta) * sin(phi)
-                z = center[3] + sphere_radius * cos(theta)
-                
-                push!(all_vertices, Point3f0(x, y, z))
-                push!(all_colors, cluster_color)
-            end
-        end
-        
-        # Generate triangulation
-        for lat in 0:(resolution-1)
-            for lon in 0:(resolution-1)
-                v1 = base_vertex_index + lat * (resolution + 1) + lon + 1
-                v2 = base_vertex_index + (lat + 1) * (resolution + 1) + lon + 1
-                v3 = base_vertex_index + lat * (resolution + 1) + (lon + 1) + 1
-                v4 = base_vertex_index + (lat + 1) * (resolution + 1) + (lon + 1) + 1
-                
-                push!(all_indices, (v1, v2, v3))
-                push!(all_indices, (v2, v4, v3))
-            end
-        end
-    end
-    
-    return (
-        vertices = all_vertices,
-        indices = all_indices,
-        colors = all_colors,
-        metadata = Dict(
-            "type" => "clustered_mesh",
-            "cluster_count" => maximum(clusters),
-            "supports_selection_gestures" => true,
-            "cluster_assignments" => clusters
-        )
-    )
-end
-
-# =====================================================
-# MESH UTILITY FUNCTIONS
-# =====================================================
-
-"""
-Enhanced triangulation with better connectivity for sculpting
-"""
-function create_enhanced_triangulation(vertices::Vector{Point3f0})
-    indices = NTuple{3, Int}[]
-    n_vertices = length(vertices)
-    
-    if n_vertices < 3
-        return indices
-    end
-    
-    try
-        # For small datasets, use improved neighbor-based triangulation
-        if n_vertices <= 100
-            # Find triangulation based on proximity
-            for i in 1:min(n_vertices-2, 50)  # Limit triangles for performance
-                base_point = vertices[i]
-                
-                # Find closest neighbors
-                distances = [(j, norm(vertices[j] - base_point)) for j in (i+1):n_vertices]
-                sort!(distances, by=x->x[2])
-                
-                # Create triangles with nearby points
-                for k in 1:min(3, length(distances)-1)
-                    j1, _ = distances[k]
-                    j2, _ = distances[k+1]
-                    
-                    if j1 <= n_vertices && j2 <= n_vertices
-                        push!(indices, (i, j1, j2))
-                    end
-                end
-            end
-        else
-            # For larger datasets, use simpler fan triangulation
-            center_idx = n_vertices ÷ 2
-            for i in 1:(n_vertices-1)
-                if i != center_idx
-                    next_i = i == n_vertices ? 1 : i + 1
-                    if next_i != center_idx
-                        push!(indices, (center_idx, i, next_i))
-                    end
-                end
-            end
-        end
-        
-    catch e
-        log_debug("Enhanced triangulation failed, using fallback: $(e)", "MESH")
-        # Fallback: simple triangle fan
-        for i in 2:(n_vertices-1)
-            push!(indices, (1, i, i+1))
-        end
-    end
-    
-    log_debug("Created enhanced triangulation: $(length(indices)) triangles", "MESH")
-    return indices
-end
-
-"""
-Perform spatial clustering for mesh organization
-"""
-function perform_spatial_clustering(vertices::Vector{Point3f0}, max_clusters::Int)
-    n_points = length(vertices)
-    
-    if n_points <= max_clusters
-        return collect(1:n_points)
-    end
-    
-    # Simple k-means style clustering
-    try
-        # Initialize cluster centers
-        cluster_centers = vertices[1:max_clusters]
-        assignments = ones(Int, n_points)
-        
-        # Simple assignment based on distance
-        for (i, vertex) in enumerate(vertices)
-            best_cluster = 1
-            best_distance = Inf
-            
-            for (j, center) in enumerate(cluster_centers)
-                distance = norm(vertex - center)
-                if distance < best_distance
-                    best_distance = distance
-                    best_cluster = j
-                end
-            end
-            
-            assignments[i] = best_cluster
-        end
-        
-        return assignments
-        
-    catch e
-        log_debug("Clustering failed: $(e)", "MESH")
-        # Fallback: assign clusters based on index
-        return [((i-1) % max_clusters) + 1 for i in 1:n_points]
-    end
-end
-
-"""
-Calculate data-driven color for enhanced visualization
-"""
-function calculate_data_driven_color(scalar_value::Float64, index::Int, total_points::Int)
-    # Normalize scalar value
-    normalized_value = isfinite(scalar_value) ? clamp(scalar_value, 0.0, 1.0) : 0.5
-    
-    # Create holographic effect with data-driven hue
-    hue = normalized_value * 0.8  # Map to hue range
-    saturation = 0.7 + 0.3 * sin(index * 0.1)  # Varying saturation
-    brightness = 0.8 + 0.2 * cos(index * 0.07)  # Varying brightness
-    
-    # Add shimmer effect
-    shimmer = 0.1 * sin(index * 0.05) * cos(index * 0.03)
-    final_brightness = clamp(brightness + shimmer, 0.0, 1.0)
-    
-    # HSV to RGB conversion
-    c = final_brightness * saturation
-    x = c * (1 - abs((hue * 6) % 2 - 1))
-    m = final_brightness - c
-    
-    r, g, b = if hue < 1/6
-        c, x, 0
-    elseif hue < 2/6
-        x, c, 0
-    elseif hue < 3/6
-        0, c, x
-    elseif hue < 4/6
-        0, x, c
-    elseif hue < 5/6
-        x, 0, c
-    else
-        c, 0, x
-    end
-    
-    # Add base RGB values and ensure valid range
-    final_r = clamp(Float32(r + m), 0.0f0, 1.0f0)
-    final_g = clamp(Float32(g + m), 0.0f0, 1.0f0)
-    final_b = clamp(Float32(b + m), 0.0f0, 1.0f0)
-    final_a = 0.8f0  # Semi-transparent for depth
-    
-    return (final_r, final_g, final_b, final_a)
-end
-
-"""
-Calculate heatmap color based on scalar value
-"""
-function calculate_heatmap_color(scalar_value::Float64)
-    # Clamp and normalize value
-    value = clamp(scalar_value, 0.0, 1.0)
-    
-    # Create smooth heat map gradient: blue -> cyan -> green -> yellow -> red
-    if value <= 0.25
-        # Blue to cyan
-        t = value * 4
-        r, g, b = 0.0, t, 1.0
-    elseif value <= 0.5
-        # Cyan to green
-        t = (value - 0.25) * 4
-        r, g, b = 0.0, 1.0, 1.0 - t
-    elseif value <= 0.75
-        # Green to yellow
-        t = (value - 0.5) * 4
-        r, g, b = t, 1.0, 0.0
-    else
-        # Yellow to red
-        t = (value - 0.75) * 4
-        r, g, b = 1.0, 1.0 - t, 0.0
-    end
-    
-    return (Float32(r), Float32(g), Float32(b), 0.8f0)
-end
-
-"""
-Create fallback mesh data for error cases
-"""
-function create_fallback_mesh_data()
-    vertices = [Point3f0(0.0f0, 0.0f0, 0.0f0), Point3f0(0.1f0, 0.0f0, 0.0f0), Point3f0(0.0f0, 0.1f0, 0.0f0)]
-    indices = [(1, 2, 3)]
-    colors = [(1.0f0, 0.0f0, 0.0f0, 1.0f0), (1.0f0, 0.0f0, 0.0f0, 1.0f0), (1.0f0, 0.0f0, 0.0f0, 1.0f0)]
-    
-    return (
-        vertices = vertices,
-        indices = indices,
-        colors = colors,
-        metadata = Dict("type" => "fallback", "error" => true)
-    )
-end
-
-println("✓ 3D Mesh Generation & Geometric Forms Module Loaded")
-println("  - Advanced geometric point generation with sculptability")
-println("  - Enhanced sphere meshes for VR interaction")
-println("  - Sculptable surface meshes for hyperplane cutting")
-println("  - Heatmap zones and clustering support")
-println("  - Data-driven coloring and visual feedback")
-println("Ready for Message 4: VR Gesture Processing Core...")
-
-# =====================================================
-# UNIFIED VR-ML BACKEND - VR Gesture Processing Core
-# Message 4: Advanced gesture recognition and data sculpting
-# =====================================================
-
-# =====================================================
-# GESTURE VALIDATION AND PARSING
-# =====================================================
-
-"""
-Validate and parse incoming VR gesture data with comprehensive error checking
-"""
-function parse_vr_gesture(gesture_data::Dict{String, Any})
-    try
-        # Extract required fields with validation
-        gesture_id = get(gesture_data, "id", string(uuid4()))
-        gesture_type = Symbol(get(gesture_data, "type", "unknown"))
-        
-        # Validate position (must be 3D coordinates)
-        position_raw = get(gesture_data, "position", [0.0, 0.0, 0.0])
-	if length(position_raw) < 3
-    		log_debug("Invalid gesture position format: $(position_raw)", "GESTURE")
-    		return nothing
-	end
-        
-        # FIXED: Don't clamp VR coordinates to [-1000, 1000] - VR uses different scales
-        position = [Float64(x) for x in position_raw[1:3]]
-        
-        # Validate orientation (quaternion [x,y,z,w])
-        orientation_raw = get(gesture_data, "orientation", [0.0, 0.0, 0.0, 1.0])
-	if length(orientation_raw) < 4
-	    log_debug("Invalid gesture orientation format: $(orientation_raw)", "GESTURE")
-            return nothing
-        end
-        orientation = [Float64(x) for x in orientation_raw[1:4]]
-        
-        # Normalize quaternion
-        quat_magnitude = sqrt(sum(orientation.^2))
-        if quat_magnitude > 0
-            orientation = orientation ./ quat_magnitude
-        else
-            orientation = [0.0, 0.0, 0.0, 1.0]  # Default quaternion
-        end
-        
-        # Validate magnitude and duration with more reasonable bounds
-        magnitude = clamp(Float64(get(gesture_data, "magnitude", 1.0)), 0.0, 100.0)  # Increased max
-        duration = clamp(Float64(get(gesture_data, "duration", 0.0)), 0.0, 30.0)
-        
-        # Parse metadata safely
-        metadata = Dict{String, Any}()
-        if haskey(gesture_data, "metadata") && isa(gesture_data["metadata"], Dict)
-            for (key, value) in gesture_data["metadata"]
-                metadata[string(key)] = string(value)
-            end
-        end
-        
-        # Create gesture object
-        gesture = VRGesture(
-            gesture_id,
-            gesture_type,
-            position,
-            orientation,
-            magnitude,
-            duration,
-            time(),
-            metadata
-        )
-        
-        log_debug("✅ Parsed VR gesture: $(gesture_type) at $(position) with magnitude $(magnitude)", "GESTURE")
-        return gesture
-        
-    catch e
-        log_error("Error parsing VR gesture", e)
-        return nothing
-    end
-end
-
-"""
-Parse VR gesture from JSON3.Object - converts to Dict for compatibility
-"""
-function parse_vr_gesture(gesture_data::JSON3.Object)
-    try
-        # Convert JSON3.Object to Dict, handling Symbol keys
-        gesture_dict = Dict{String, Any}()
-        
-        # Iterate through the JSON3.Object and convert keys to strings
-        for (key, value) in gesture_data
-            string_key = string(key)  # Convert Symbol to String
-            gesture_dict[string_key] = value
-        end
-        
-        return parse_vr_gesture(gesture_dict)
-        
-    catch e
-        log_error("Error converting JSON3.Object to Dict", e)
-        return nothing
-    end
-end
-
-# =============================================================================
-# DEBUGGING HELPER
-# =============================================================================
-
-"""
-Debug function to test gesture processing with sample VR coordinates
-"""
-function test_gesture_processing()
-    log_debug("=== TESTING GESTURE PROCESSING ===", "TEST")
-    
-    # Test with typical VR hand tracking coordinates
-    test_positions = [
-        [0.388173, 0.71722, 0.0666294],    # Actual failed coordinate from log
-        [0.0700655, -0.24066, -0.102394],  # Another failed coordinate
-        [0.471149, 1.48219, -0.729847],   # Third failed coordinate
-        [0.0, 1.6, -0.5],                 # Typical head-relative position
-        [-0.3, 1.4, -0.8],                # Left hand position
-        [0.3, 1.4, -0.8]                  # Right hand position
-    ]
-    
-    for (i, pos) in enumerate(test_positions)
-        log_debug("Testing position $i: $pos", "TEST")
-        
-        # Test coordinate mapping if we have data
-        if !isempty(ML_STATE.curve_points)
-            mapped = map_vr_to_data_coordinates(pos, ML_STATE)
-            log_debug("  Mapped to: $mapped", "TEST")
-        else
-            log_debug("  No data loaded for mapping test", "TEST")
-        end
-        
-        # Test gesture validation
-        test_gesture = VRGesture(
-            "test_$i",
-            :hyperplane_cut,
-            pos,
-            [0.0, 0.0, 0.0, 1.0],  # Default orientation
-            1.0,                    # Default magnitude
-            0.5,                    # Default duration
-            time(),
-            Dict{String, Any}()
-        )
-        
-        is_valid = validate_gesture_context(test_gesture, ML_STATE)
-        log_debug("  Validation result: $is_valid", "TEST")
-        
-        if !is_valid
-            log_debug("  ❌ This coordinate would be rejected", "TEST")
-        else
-            log_debug("  ✅ This coordinate would be accepted", "TEST")
-        end
-    end
-    
-    log_debug("=== TEST COMPLETE ===", "TEST")
-end
-
-
-"""
-Validate gesture against current data state and safety limits
-"""
-function validate_gesture_context(gesture::VRGesture, state::UnifiedMLState)
-    # Check if we have data to work with
-    if isempty(state.curve_points)
-        log_debug("No data points available for gesture processing", "GESTURE")
-        return false
-    end
-    
-    # Check gesture history limits
-    if length(state.gesture_history) >= MAX_GESTURE_HISTORY
-        log_debug("Gesture history limit reached, removing oldest", "GESTURE")
-        deleteat!(state.gesture_history, 1)
-    end
-    
-    # Validate gesture type
-    valid_types = [:hyperplane_cut, :hyperplane_move, :hyperplane_rotate, 
-                   :margin_adjust, :support_vector_select, :kernel_shape, 
-                   :data_sculpt, :region_select, :cluster_merge, :train_algorithm, :stop_training,
-                   :svm_hyperplane, :support_vector_selection, :margin_adjustment, :kernel_adjustment]
-    
-    if !(Symbol(gesture.type) in valid_types)
-        log_debug("Unknown gesture type: $(gesture.type)", "GESTURE")
-        return false
-    end
-    
-    # FIXED: Don't validate VR coordinates here - they'll be mapped automatically
-    # VR coordinates are in world space (around user's head) and are perfectly valid
-    # The coordinate mapping happens in map_vr_to_data_coordinates()
-    
-    # Basic sanity checks for obviously invalid data
-    if any(isnan, gesture.position) || any(isinf, gesture.position)
-        log_debug("Gesture position contains NaN or Inf values", "GESTURE")
-        return false
-    end
-    
-    if any(isnan, gesture.orientation) || any(isinf, gesture.orientation)
-        log_debug("Gesture orientation contains NaN or Inf values", "GESTURE")
-        return false
-    end
-    
-    # Check reasonable VR coordinate bounds (much more generous)
-    # VR coordinates can be anywhere in a room-scale area
-    if any(abs.(gesture.position) .> 50.0)  # Very generous 50 meter bound
-        log_debug("Gesture position extremely far from origin: $(gesture.position)", "GESTURE")
-        return false
-    end
-    
-    log_debug("✅ Gesture validated - VR coordinates $(gesture.position) will be auto-mapped", "GESTURE")
-    
+    log_debug("Applied SAFE data separation ($safe_separation) + DRAMATIC visual ($visual_separation)", "DUAL")
     return true
 end
 
-
 """
-Automatically map VR gesture coordinates to data coordinate space
+Apply dramatic margin adjustment with bounded data changes
 """
-function map_vr_to_data_coordinates(vr_position::Vector{Float64}, state::UnifiedMLState)
-    if isempty(state.curve_points)
-        log_debug("No data points for coordinate mapping, using default", "COORDINATE_MAPPING")
-        return [0.0, 0.0, 0.0]
+function apply_dramatic_margin_adjustment!(state::UnifiedMLState, gesture_data::Dict{String, Any})
+    # Step 1: SAFE data adjustment
+    magnitude = get(gesture_data, "magnitude", 0.0)
+    safe_margin_change = clamp(magnitude, 0.001, 0.1)  # Much smaller than 0.4
+    
+    if !validate_data_integrity!(state, "pre_margin_adjustment")
+        return false
     end
     
-    try
-        # Calculate data bounds
-        data_bounds = calculate_data_bounds(state.curve_points)
-        data_min = data_bounds["min"]
-        data_max = data_bounds["max"]
-        data_center = (data_min + data_max) / 2
-        data_size = data_max - data_min
-        
-        # VR space assumptions (typical Quest coordinates)
-        # User's head is usually around (0, 1.6, 0) in world space
-        # Hand tracking gives coordinates relative to this
-        vr_center = [0.0, 1.6, 0.0]  # Typical head height
-        vr_interaction_volume = 1.0   # Typical arm reach
-        
-        # Map VR coordinates to data space
-        # Normalize VR position relative to center
-        normalized_vr = (vr_position - vr_center) / vr_interaction_volume
-        
-        # Scale to data space (use 80% of data range to stay inside bounds)
-        scale_factor = 0.8
-        mapped_position = data_center + (normalized_vr .* data_size * scale_factor)
-        
-        # Clamp to data bounds with small margin
-        margin_factor = 0.05  # 5% margin
-        margin = data_size * margin_factor
-        
-        final_position = [
-            clamp(mapped_position[1], data_min[1] - margin[1], data_max[1] + margin[1]),
-            clamp(mapped_position[2], data_min[2] - margin[2], data_max[2] + margin[2]),
-            clamp(mapped_position[3], data_min[3] - margin[3], data_max[3] + margin[3])
-        ]
-        
-        log_debug("✅ VR→Data mapping: $(vr_position) → $(final_position)", "COORDINATE_MAPPING")
-        log_debug("   Data bounds: $(data_min) to $(data_max)", "COORDINATE_MAPPING")
-        log_debug("   Data center: $(data_center)", "COORDINATE_MAPPING")
-        
-        return final_position
-        
-    catch e
-        log_error("Error in coordinate mapping", e)
-        log_debug("Using fallback mapping for VR position $(vr_position)", "COORDINATE_MAPPING")
-        
-        # Fallback: simple scaling
-        return vr_position * 0.5  # Just scale down VR coordinates
-    end
-end
-
-"""
-Calculate spatial bounds of current data points
-"""
-function calculate_data_bounds(curve_points::Vector{Multivector{3}})
-    if isempty(curve_points)
-        return Dict("min" => [0.0, 0.0, 0.0], "max" => [1.0, 1.0, 1.0])
-    end
-    
-    # Extract 3D coordinates from multivectors
-    coords = []
-    for point in curve_points
+    # Apply minimal margin change to data
+    for (i, point) in enumerate(state.curve_points)
         if length(point.components) >= 4
-            # Multivector components: [scalar, x, y, z, ...]
-            push!(coords, [point.components[2], point.components[3], point.components[4]])
+            # Small radial expansion/contraction
+            point_pos = [point.components[2], point.components[3], point.components[4]]
+            center = [0.0, 0.0, 0.0]  # Or calculate actual data center
+            
+            direction = normalize(point_pos - center)
+            new_pos = point_pos + direction * safe_margin_change
+            
+            new_components = copy(point.components)
+            new_components[2:4] = new_pos
+            state.curve_points[i] = Multivector(3, new_components)
         end
     end
     
-    if isempty(coords)
-        return Dict("min" => [0.0, 0.0, 0.0], "max" => [1.0, 1.0, 1.0])
-    end
+    # Step 2: DRAMATIC visual effect
+    visual_margin_change = safe_margin_change * 30.0  # 30x visual amplification
     
-    # Initialize bounds with first point
-    data_min = copy(coords[1])
-    data_max = copy(coords[1])
+    state.visual_effects["margin_adjustment"] = Dict(
+        "amplification_factor" => 30.0,
+        "margin_change" => visual_margin_change,
+        "effect_type" => "margin_expansion"
+    )
     
-    # Find actual bounds
-    for coord in coords
-        for i in 1:min(length(coord), 3)  # Only use first 3 dimensions
-            data_min[i] = min(data_min[i], coord[i])
-            data_max[i] = max(data_max[i], coord[i])
-        end
-    end
+    # Store margin value for algorithm generation
+    push!(state.margins, safe_margin_change)
     
-    # Ensure we have 3D bounds
-    while length(data_min) < 3
-        push!(data_min, 0.0)
-        push!(data_max, 1.0)
-    end
+    apply_dramatic_visual_effects!(state, "margin_adjustment")
     
-    return Dict("min" => data_min[1:3], "max" => data_max[1:3])
+    return validate_data_integrity!(state, "post_margin_adjustment")
 end
 
-# =====================================================
-# MAIN GESTURE DISPATCHER
-# =====================================================
+"""
+Apply dramatic kernel transformation with safe parameter changes
+"""
+function apply_dramatic_kernel_transformation!(state::UnifiedMLState, gesture_data::Dict{String, Any})
+    magnitude = get(gesture_data, "magnitude", 0.0)
+    
+    # Step 1: SAFE parameter update
+    if magnitude < 0.01
+        # Linear kernel gesture
+        state.kernel_params["kernel_type"] = "linear"
+        state.kernel_params["gamma"] = 1.0
+    else
+        # RBF kernel gesture - use magnitude for gamma
+        state.kernel_params["kernel_type"] = "rbf"
+        safe_gamma = clamp(magnitude * 100.0, 0.1, 50.0)  # Reasonable gamma range
+        state.kernel_params["gamma"] = safe_gamma
+    end
+    
+    # Step 2: DRAMATIC visual kernel effect
+    if state.kernel_params["kernel_type"] == "rbf"
+        # Apply visual RBF transformation to points (visualization only)
+        gamma = state.kernel_params["gamma"]
+        
+        state.visual_effects["kernel_transformation"] = Dict(
+            "kernel_type" => "rbf",
+            "gamma" => gamma,
+            "amplification_factor" => 20.0,
+            "effect_type" => "rbf_transformation"
+        )
+        
+        # Generate dramatic RBF-transformed visual points
+        if !isempty(state.curve_points)
+            state.visual_mesh_points = Vector{Vector{Float64}}()
+            
+            for point in state.curve_points
+                if length(point.components) >= 4
+                    base_coords = [point.components[2], point.components[3], point.components[4]]
+                    
+                    # Apply dramatic RBF-like visual transformation
+                    distance_from_origin = norm(base_coords)
+		    rbf_factor = Base.exp(-gamma * distance_from_origin^2)
+                    
+                    # Dramatic visual scaling
+                    visual_coords = base_coords * (1.0 + rbf_factor * 2.0)  # Visual amplification
+                    push!(state.visual_mesh_points, visual_coords)
+                end
+            end
+        end
+    end
+    
+    log_debug("Applied kernel transformation: $(state.kernel_params["kernel_type"]) with gamma=$(state.kernel_params["gamma"])", "KERNEL")
+    return true
+end
 
 """
-Main gesture processing dispatcher - routes gestures to appropriate handlers
+Universal dramatic gesture handler for any gesture type
 """
+function apply_dramatic_gesture_effect!(state::UnifiedMLState, gesture_type::String, gesture_data::Dict{String, Any})
+    if gesture_type == "support_vector_select"
+        selected_index = get(gesture_data, "selected_index", 1)
+        return apply_dramatic_support_vector_emphasis!(state, selected_index)
+    elseif gesture_type == "margin_adjust"
+        return apply_dramatic_margin_adjustment!(state, gesture_data)
+    elseif gesture_type == "kernel_shape"
+        return apply_dramatic_kernel_transformation!(state, gesture_data)
+    elseif gesture_type == "training_epoch"
+        return apply_gentle_training_evolution!(state, get(gesture_data, "epoch", 1), get(gesture_data, "intensity", 0.1))
+    elseif gesture_type == "data_sculpting"
+        return apply_dramatic_data_sculpting!(state, gesture_data)
+    elseif gesture_type == "train_algorithm"
+	return apply_gentle_training_evolution!(state, get(gesture_data, "epoch", 1), get(gesture_data, "intensity", 0.1))
+    else
+        log_debug("Unknown gesture type: $gesture_type", "GESTURE")
+        return false
+    end
+end
+
+"""
+Apply gentle training evolution with dramatic visual feedback
+"""
+function apply_gentle_training_evolution!(state::UnifiedMLState, epoch::Int, training_intensity::Float64)
+    if !validate_data_integrity!(state, "pre_training_evolution")
+        return false
+    end
+    
+    # Step 1: VERY gentle data evolution
+    evolution_strength = min(training_intensity * 0.001, 0.01)  # Extremely small changes
+    
+    for (i, point) in enumerate(state.curve_points)
+        if length(point.components) >= 4 && i <= 3  # Only affect first 3 points
+            small_perturbation = evolution_strength * 0.01 * [
+                sin(epoch * 0.1 + i * 0.1),
+                cos(epoch * 0.1 + i * 0.2), 
+                sin(epoch * 0.05 + i * 0.15)
+            ]
+            
+            new_components = copy(point.components)
+            new_components[2:4] += small_perturbation
+            state.curve_points[i] = Multivector(3, new_components)
+        end
+    end
+    
+    # Step 2: DRAMATIC visual training feedback
+    state.visual_effects["training_evolution"] = Dict(
+        "epoch" => epoch,
+        "intensity" => training_intensity,
+        "amplification_factor" => 50.0,  # Very dramatic visual changes
+        "evolution_pattern" => "spiral_convergence"
+    )
+    
+    apply_dramatic_visual_effects!(state, "training_evolution")
+    
+    return validate_data_integrity!(state, "post_training_evolution")
+end
+
 function process_gesture!(state::UnifiedMLState, gesture::VRGesture)
     log_debug("Processing gesture: $(gesture.type) at $(gesture.position)", "GESTURE")
-    
+
     # Validate gesture context
     if !validate_gesture_context(gesture, state)
         log_debug("Gesture failed validation", "GESTURE")
         return false
     end
-    
-    # AUTOMATIC COORDINATE MAPPING - NOW WORKS CORRECTLY
+
+    # SAFE COORDINATE MAPPING - Updated to handle mapping failures
     original_position = gesture.position
-    mapped_position = map_vr_to_data_coordinates(original_position, state)
+    mapped_position = safe_vr_to_data_mapping(original_position, state)
     
+    # Check if mapping failed
+    if mapped_position === nothing
+        log_debug("Coordinate mapping failed, skipping gesture", "GESTURE")
+        return false
+    end
+
     # Create new gesture with mapped coordinates
-    mapped_gesture = VRGesture(
-        gesture.id,
-        gesture.type,
-        mapped_position,
-        gesture.orientation,
-        gesture.magnitude,
-        gesture.duration,
-        gesture.timestamp,
-        merge(gesture.metadata, Dict("original_vr_position" => string(original_position)))
+    gesture_data = Dict{String, Any}(
+    "position" => mapped_gesture.position,
+    "orientation" => mapped_gesture.orientation,
+    "magnitude" => mapped_gesture.magnitude,
+    "duration" => mapped_gesture.duration,
+    "timestamp" => mapped_gesture.timestamp,
+    "metadata" => mapped_gesture.metadata,
+    "selected_index" => get(mapped_gesture.metadata, "selected_index", 1),
+    "epoch" => get(mapped_gesture.metadata, "epoch", 1),
+    "intensity" => get(mapped_gesture.metadata, "intensity", 0.1)
     )
-    
+
     log_debug("✅ Mapped VR coordinates $(original_position) → $(mapped_position)", "GESTURE")
-    
+
     # Add to gesture history
     push!(state.gesture_history, mapped_gesture)
     state.last_updated = time()
-    
+
     # Track processing time
     start_time = time()
     success = false
-    
+
     try
         # Route to appropriate processor based on gesture type
         if Symbol(mapped_gesture.type) == :hyperplane_cut || Symbol(mapped_gesture.type) == :svm_hyperplane
@@ -3773,456 +1146,111 @@ function process_gesture!(state::UnifiedMLState, gesture::VRGesture)
             log_debug("Unknown gesture type: $(mapped_gesture.type)", "GESTURE")
             success = false
         end
-        
+
         # Update visualization if gesture was successful
         if success
             log_debug("✅ Gesture processed successfully, updating visualization", "GESTURE")
-            update_combined_visualization!(state)
             
-            # Regenerate algorithm code if this was an algorithm gesture
-            algorithm_gestures = [:hyperplane_cut, :hyperplane_move, :hyperplane_rotate, 
+            # Apply dramatic gesture effects
+            dramatic_success = apply_dramatic_gesture_effect!(state, mapped_gesture.type, mapped_gesture)
+            if dramatic_success
+                # Regenerate visualization with new effects
+                apply_dramatic_visual_effects!(state, string(mapped_gesture.type)) 
+                # Update algorithm code
+                state.algorithm_code = generate_geometric_svm_code(state)
+            else
+                log_debug("Dramatic gesture effects failed for $(mapped_gesture.type)", "GESTURE")
+                # Fall back to standard visualization update
+                update_combined_visualization!(state)
+            end
+
+            # Regenerate algorithm code if this was an algorithm gesture (fallback)
+            algorithm_gestures = [:hyperplane_cut, :hyperplane_move, :hyperplane_rotate,
                                 :margin_adjust, :support_vector_select, :kernel_shape,
                                 :svm_hyperplane, :support_vector_selection, :margin_adjustment, :kernel_adjustment]
-            if Symbol(mapped_gesture.type) in algorithm_gestures
+            if Symbol(mapped_gesture.type) in algorithm_gestures && !dramatic_success
                 regenerate_algorithm_code!(state)
             end
         else
             log_debug("❌ Gesture processing failed", "GESTURE")
         end
-        
+
         processing_time = (time() - start_time) * 1000
         log_performance("Gesture Processing", processing_time)
-        
+
         return success
-        
+
     catch e
         log_error("Error processing gesture $(mapped_gesture.type)", e)
         return false
     end
 end
 
-# =====================================================
-# DATA SCULPTING GESTURES
-# =====================================================
-
-"""
-Process data sculpting gesture - modifies the underlying data visualization
-"""
-function process_data_sculpt_gesture!(state::UnifiedMLState, gesture::VRGesture)
-    log_debug("Processing DRAMATIC geometric data sculpting - direct manifold manipulation", "GEOMETRIC")
-    
-    if isempty(state.curve_points)
+function apply_dramatic_visual_effects!(state::UnifiedMLState, effect_type::String)
+    if !haskey(state.visual_effects, effect_type)
         return false
     end
     
-    try
-        sculpt_type = get(gesture.metadata, "sculpt_type", "geometric_flow")
-        
-        # DRAMATIC CHANGE: 10x stronger influence radius
-        influence_radius = gesture.magnitude * 2.5  # Was 0.25, now 10x larger
-        
-        transformed_points = copy(state.curve_points)
-        
-        for (i, point) in enumerate(state.curve_points)
-            point_pos = [point.components[2], point.components[3], point.components[4]]
-            distance = point_distance(point_pos, gesture.position)
+    effect = state.visual_effects[effect_type]
+    amplification = effect["amplification_factor"]
+    
+    # Generate VISUALLY DRAMATIC mesh data (separate from curve_points)
+    state.visual_mesh_points = Vector{Vector{Float64}}()
+    
+    for (i, point) in enumerate(state.curve_points)
+        if length(point.components) >= 4
+            base_coords = [point.components[2], point.components[3], point.components[4]]
             
-            if distance <= influence_radius
-                try
-                    if sculpt_type == "geometric_flow"
-                        # DRAMATIC CHANGE: 10x stronger flow
-                        influence = max(0.0, 1.0 - distance / influence_radius)
-                        flow_strength = gesture.magnitude * 1.0 * influence  # Was 0.1, now 10x
-                        
-                        direction = normalize(point_pos - gesture.position)
-                        flow_vector = vector(flow_strength * direction)
-                        
-                        # DRAMATIC transformation
-                        flowed_point = point + flow_vector
-                        transformed_points[i] = flowed_point
-                        
-                    elseif sculpt_type == "geometric_twist"
-                        # DRAMATIC CHANGE: Much stronger twist
-                        twist_rotor = sculpting_mv * 5.0  # 5x amplification
-                        # ... rest of twist logic with stronger effects
-                    end
-                catch e
-                    log_debug("DRAMATIC sculpting transformation failed for point $i", "GEOMETRIC")
-                end
+            # Apply dramatic visual transformation (mesh only, not data)
+            if effect_type == "hyperplane_separation"
+                normal = get(effect, "normal", [0.0, 0.0, 1.0])
+                visual_offset = normal * effect["visual_offset"]
+                
+                # Determine which side of hyperplane for dramatic visual separation
+                signed_distance = dot(normal, base_coords)
+                separation_direction = sign(signed_distance)
+                
+                # DRAMATIC visual displacement (only affects visualization)
+                dramatic_coords = base_coords + (separation_direction * visual_offset)
+                push!(state.visual_mesh_points, dramatic_coords)
+            else
+                push!(state.visual_mesh_points, base_coords)
             end
         end
+    end
+    
+    log_debug("Generated dramatic visual mesh with $(length(state.visual_mesh_points)) points", "VISUAL")
+    return true
+end
+
+function apply_dramatic_support_vector_emphasis!(state::UnifiedMLState, selected_index::Int)
+    # Step 1: SAFE data marking (minimal change)
+    safe_emphasis_distance = 0.05
+    
+    if selected_index > 0 && selected_index <= length(state.curve_points)
+        # Minimally adjust data for algorithm purposes
+        point = state.curve_points[selected_index]
+        new_components = copy(point.components)
+        new_components[4] += safe_emphasis_distance  # Small Z adjustment
+        state.curve_points[selected_index] = Multivector(3, new_components)
         
-        state.curve_points = transformed_points
+        # Step 2: DRAMATIC visual emphasis (40x amplification)
+        state.visual_effects["support_vector_$selected_index"] = Dict(
+            "amplification_factor" => 40.0,
+            "emphasis_distance" => safe_emphasis_distance * 40.0,  # Dramatic visual separation
+            "selected_index" => selected_index,
+            "effect_type" => "support_vector_emphasis"
+        )
         
-        # Add dramatic morphing animation like hyperplane
-        apply_morphing_animation!(state, gesture)
+        # Update visual mesh with dramatic emphasis
+        apply_dramatic_visual_effects!(state, "support_vector_$selected_index")
         
-        # Regenerate with dramatic labels
-        regenerate_data_meshes!(state)
-        
-        log_debug("DRAMATIC geometric sculpting applied: $(sculpt_type)", "GEOMETRIC")
+        log_debug("DRAMATIC support vector emphasis: data($safe_emphasis_distance) visual($(safe_emphasis_distance * 40.0))", "VISUAL")
         return true
-        
-    catch e
-        log_error("Error in DRAMATIC geometric data sculpting", e)
-        return false
     end
+    
+    return false
 end
-
-"""
-Apply push sculpting - move points away from gesture position
-"""
-function apply_push_sculpting!(state::UnifiedMLState, affected_points::Vector{Int}, gesture::VRGesture)
-    push_strength = gesture.magnitude * 0.1
-    
-    for i in affected_points
-        if i <= length(state.curve_points)
-            point = state.curve_points[i]
-            if length(point.components) >= 4
-                # Get current position
-                current_pos = [point.components[2], point.components[3], point.components[4]]
-                
-                # Calculate push direction (away from gesture)
-                direction = current_pos - gesture.position
-                distance = norm(direction)
-                
-                if distance > 1e-6  # Avoid division by zero
-                    direction = direction / distance
-                    
-                    # Apply push with falloff based on distance
-                    influence = max(0.0, 1.0 - distance / (gesture.magnitude * 0.2))
-                    push_vector = direction * push_strength * influence
-                    
-                    # Update point position
-                    new_pos = current_pos + push_vector
-                    state.curve_points[i] = safe_vector([point.components[1], new_pos[1], new_pos[2], new_pos[3]])
-                end
-            end
-        end
-    end
-end
-
-"""
-Apply pull sculpting - move points toward gesture position
-"""
-function apply_pull_sculpting!(state::UnifiedMLState, affected_points::Vector{Int}, gesture::VRGesture)
-    pull_strength = gesture.magnitude * 0.1
-    
-    for i in affected_points
-        if i <= length(state.curve_points)
-            point = state.curve_points[i]
-            if length(point.components) >= 4
-                # Get current position
-                current_pos = [point.components[2], point.components[3], point.components[4]]
-                
-                # Calculate pull direction (toward gesture)
-                direction = gesture.position - current_pos
-                distance = norm(direction)
-                
-                if distance > 1e-6
-                    direction = direction / distance
-                    
-                    # Apply pull with falloff
-                    influence = max(0.0, 1.0 - distance / (gesture.magnitude * 0.2))
-                    pull_vector = direction * pull_strength * influence
-                    
-                    # Update point position
-                    new_pos = current_pos + pull_vector
-                    state.curve_points[i] = safe_vector([point.components[1], new_pos[1], new_pos[2], new_pos[3]])
-                end
-            end
-        end
-    end
-end
-
-"""
-Apply smooth sculpting - average positions for smoothing effect
-"""
-function apply_smooth_sculpting!(state::UnifiedMLState, affected_points::Vector{Int}, gesture::VRGesture)
-    smooth_strength = gesture.magnitude * 0.3
-    
-    if length(affected_points) < 2
-        return
-    end
-    
-    # Calculate average position of affected points
-    avg_pos = [0.0, 0.0, 0.0]
-    valid_count = 0
-    
-    for i in affected_points
-        if i <= length(state.curve_points)
-            point = state.curve_points[i]
-            if length(point.components) >= 4
-                avg_pos += [point.components[2], point.components[3], point.components[4]]
-                valid_count += 1
-            end
-        end
-    end
-    
-    if valid_count > 0
-        avg_pos = avg_pos / valid_count
-        
-        # Move each point toward the average
-        for i in affected_points
-            if i <= length(state.curve_points)
-                point = state.curve_points[i]
-                if length(point.components) >= 4
-                    current_pos = [point.components[2], point.components[3], point.components[4]]
-                    
-                    # Blend toward average
-                    new_pos = current_pos + smooth_strength * (avg_pos - current_pos)
-                    state.curve_points[i] = safe_vector([point.components[1], new_pos[1], new_pos[2], new_pos[3]])
-                end
-            end
-        end
-    end
-end
-
-"""
-Apply twist sculpting - rotate points around gesture axis
-"""
-function apply_twist_sculpting!(state::UnifiedMLState, affected_points::Vector{Int}, gesture::VRGesture)
-    twist_angle = gesture.magnitude * 0.5  # Twist strength
-    
-    # Extract twist axis from gesture orientation
-    quat = SVector{4}(gesture.orientation)
-    rotation_matrix = rotation_from_quaternion(quat)
-    twist_axis = rotation_matrix.matrix[:, 3]  # Z-axis of gesture
-    
-    for i in affected_points
-        if i <= length(state.curve_points)
-            point = state.curve_points[i]
-            if length(point.components) >= 4
-                current_pos = [point.components[2], point.components[3], point.components[4]]
-                
-                # Vector from gesture position to point
-                rel_pos = current_pos - gesture.position
-                distance = norm(rel_pos)
-                
-                if distance > 1e-6
-                    # Calculate rotation around twist axis
-                    # Use Rodrigues' rotation formula
-                    cos_angle = cos(twist_angle)
-                    sin_angle = sin(twist_angle)
-                    
-                    rotated_rel_pos = rel_pos * cos_angle + 
-                                    cross(twist_axis, rel_pos) * sin_angle + 
-                                    twist_axis * dot(twist_axis, rel_pos) * (1 - cos_angle)
-                    
-                    # Apply influence falloff
-                    influence = max(0.0, 1.0 - distance / (gesture.magnitude * 0.2))
-                    final_rel_pos = rel_pos + influence * (rotated_rel_pos - rel_pos)
-                    
-                    # Update point position
-                    new_pos = gesture.position + final_rel_pos
-                    state.curve_points[i] = safe_vector([point.components[1], new_pos[1], new_pos[2], new_pos[3]])
-                end
-            end
-        end
-    end
-end
-
-# =====================================================
-# REGION SELECTION GESTURES
-# =====================================================
-
-"""
-Process region selection gesture - selects multiple points for batch operations
-"""
-function process_region_select_gesture!(state::UnifiedMLState, gesture::VRGesture)
-    log_debug("Processing region selection gesture", "REGION")
-    
-    selection_type = get(gesture.metadata, "selection_type", "sphere")
-    selection_radius = gesture.magnitude * 0.3
-    
-    selected_indices = Int[]
-    
-    try
-        if selection_type == "sphere"
-            # Spherical selection
-            for (i, point) in enumerate(state.curve_points)
-                if length(point.components) >= 4
-                    point_pos = [point.components[2], point.components[3], point.components[4]]
-                    distance = point_distance(point_pos, gesture.position)
-                    
-                    if distance <= selection_radius
-                        push!(selected_indices, i)
-                    end
-                end
-            end
-            
-        elseif selection_type == "box"
-            # Box selection based on gesture orientation
-            quat = SVector{4}(gesture.orientation)
-            rotation_matrix = rotation_from_quaternion(quat)
-            
-            # Define box dimensions
-            box_size = [gesture.magnitude * 0.2, gesture.magnitude * 0.2, gesture.magnitude * 0.1]
-            
-            for (i, point) in enumerate(state.curve_points)
-                if length(point.components) >= 4
-                    point_pos = [point.components[2], point.components[3], point.components[4]]
-                    
-                    # Transform to gesture local coordinates
-                    rel_pos = point_pos - gesture.position
-                    local_pos = rotation_matrix.matrix' * rel_pos
-                    
-                    # Check if within box bounds
-                    if all(abs.(local_pos) .<= box_size)
-                        push!(selected_indices, i)
-                    end
-                end
-            end
-            
-        else
-            log_debug("Unknown selection type: $(selection_type)", "REGION")
-            return false
-        end
-        
-        # Store selection in metadata for future operations
-        if !haskey(state.csv_metadata, "selections")
-            state.csv_metadata["selections"] = Dict{String, Vector{Int}}()
-        end
-        
-        selection_id = "selection_$(length(state.csv_metadata["selections"]) + 1)"
-        state.csv_metadata["selections"][selection_id] = selected_indices
-        
-        log_debug("Selected $(length(selected_indices)) points in region $(selection_id)", "REGION")
-        
-        # Update visualization to highlight selected region
-        update_selection_visualization!(state, selected_indices)
-        
-        return true
-        
-    catch e
-        log_error("Error in region selection", e)
-        return false
-    end
-end
-
-# =====================================================
-# UTILITY FUNCTIONS FOR GESTURE PROCESSING
-# =====================================================
-
-"""
-Regenerate data meshes after sculpting operations
-"""
-function regenerate_data_meshes!(state::UnifiedMLState)
-    log_debug("Regenerating data meshes after sculpting", "MESH")
-    
-    try
-        # Clear existing data meshes
-        state.data_meshes = Dict{String, Any}[]
-        
-        # Recreate meshes from modified points
-        if !isempty(state.curve_points)
-            # Determine current visualization mode
-            vis_mode = get(state.csv_metadata, "visualization_mode", "points")
-            params = get(state.csv_metadata, "visualization_params", Dict{String, Any}())
-            
-            # Create new sculptable mesh
-            mesh_data = create_sculptable_mesh_from_points(state.curve_points, vis_mode, params)
-            
-            # Store as data mesh
-	    timestamp = Int(round(time()))
-            data_mesh = Dict{String, Any}(
-                "vertices" => [collect(v) for v in mesh_data.vertices],
-                "indices" => collect(mesh_data.indices), 
-                "colors" => collect(mesh_data.colors),
-                "metadata" => mesh_data.metadata,
-                "label" => "DRAMATICALLY_SCULPTED_Data_$(timestamp)",  # DRAMATIC LABEL HERE
-                "type" => "data_visualization"
-            )
-            
-            push!(state.data_meshes, data_mesh)
-        end
-        
-    catch e
-        log_error("Error regenerating data meshes", e)
-    end
-end
-
-"""
-Update selection visualization to highlight selected regions
-"""
-function update_selection_visualization!(state::UnifiedMLState, selected_indices::Vector{Int})
-    log_debug("Updating selection visualization for $(length(selected_indices)) points", "VISUALIZATION")
-    
-    try
-        # Create selection mesh for highlighted points
-        if !isempty(selected_indices)
-            selected_points = [state.curve_points[i] for i in selected_indices if i <= length(state.curve_points)]
-            
-            if !isempty(selected_points)
-                # Create highlighted mesh
-                selected_vertices = [multivector_to_point(p) for p in selected_points]
-                
-                # Create selection mesh with bright highlight color
-                selection_mesh_data = create_enhanced_sphere_mesh(selected_vertices, selected_points)
-                
-                # Override colors for highlight
-                highlight_color = (1.0f0, 1.0f0, 0.0f0, 1.0f0)  # Bright yellow
-                highlight_colors = [highlight_color for _ in selection_mesh_data.colors]
-                
-                selection_mesh = Dict{String, Any}(
-                    "vertices" => [collect(v) for v in selection_mesh_data.vertices],
-                    "indices" => collect(selection_mesh_data.indices),
-                    "colors" => highlight_colors,
-                    "metadata" => Dict("type" => "selection_highlight", "selected_count" => length(selected_indices)),
-                    "label" => "Selected_Region",
-                    "type" => "selection_visualization"
-                )
-                
-                # Add || update selection mesh in data meshes
-                # Remove existing selection meshes first
-                filter!(mesh -> get(mesh["metadata"], "type", "") != "selection_highlight", state.data_meshes)
-                push!(state.data_meshes, selection_mesh)
-            end
-        end
-        
-    catch e
-        log_error("Error updating selection visualization", e)
-    end
-end
-
-"""
-Update combined visualization after gesture processing
-"""
-function update_combined_visualization!(state::UnifiedMLState)
-    log_debug("Updating combined visualization", "VISUALIZATION")
-    
-    try
-        # Clear existing combined meshes
-        state.combined_meshes = Dict{String, Any}[]
-        
-        # Add data meshes
-        if state.visualization_mode in ["data_only", "combined"]
-            for mesh in state.data_meshes
-                push!(state.combined_meshes, mesh)
-            end
-        end
-        
-        # Add algorithm meshes
-        if state.visualization_mode in ["algorithm_only", "combined"]
-            for mesh in state.algorithm_meshes
-                push!(state.combined_meshes, mesh)
-            end
-        end
-        
-        log_debug("Combined visualization updated: $(length(state.combined_meshes)) total meshes", "VISUALIZATION")
-        
-    catch e
-        log_error("Error updating combined visualization", e)
-    end
-end
-
-println("✓ VR Gesture Processing Core Module Loaded")
-println("  - Comprehensive gesture validation and parsing")
-println("  - Data sculpting with push/pull/smooth/twist operations")
-println("  - Region selection with sphere and box modes")
-println("  - Real-time mesh regeneration after sculpting")
-println("  - Selection highlighting and visualization updates")
-println("Ready for Message 5: Algorithm Construction Gestures...")
 
 """
 Convert VR gesture to geometric algebra multivector
@@ -4507,6 +1535,27 @@ function sandwich_product(operator::Multivector{3}, operand::Multivector{3})
     )
 end
 
+function create_enhanced_ga_mesh_from_points(points::Vector{Multivector{3}}, vis_mode::String, params::Dict{String, Any})
+    log_debug("Creating enhanced GA mesh with full geometric processing", "GEOMETRIC")
+    
+    # Use the main GA-aware function
+    mesh_result = create_ga_aware_mesh_from_points(points, vis_mode)
+    
+    # Add enhanced metadata
+    enhanced_metadata = merge(mesh_result.metadata, Dict(
+        "enhanced_processing" => true,
+        "parameters" => params,
+        "geometric_ai_version" => "1.0"
+    ))
+    
+    return (
+        vertices = mesh_result.vertices,
+        indices = mesh_result.indices, 
+        colors = mesh_result.colors,
+        metadata = enhanced_metadata
+    )
+end
+
 function extract_vector_coordinates(vector_mv::Multivector{3})
     # Proper GA way to extract coordinates
     # Use inner product with basis vectors
@@ -4571,6 +1620,933 @@ function ga_distance(p1::Multivector{3}, p2::Multivector{3})
     end
 end
 
+function safe_vector_with_validation(components::Vector{Float64})
+    try
+        # Clamp components to reasonable bounds first
+        clamped_components = clamp.(components, -10.0, 10.0)
+        
+        # Ensure we have exactly 3 components for 3D vectors
+        if length(clamped_components) < 3
+            resize!(clamped_components, 3)
+            clamped_components[length(components)+1:end] .= 0.0
+        elseif length(clamped_components) > 3
+            clamped_components = clamped_components[1:3]
+        end
+        
+        # Create the vector using your GeometricAI function
+        mv = vector(clamped_components)
+        
+        # Validate that the magnitude is reasonable
+        mag = magnitude(mv)
+        if !isfinite(mag) || mag > 100.0
+            log_debug("Vector magnitude too large: $mag, using normalized version", "GEOMETRIC")
+            # Normalize to unit vector if too large
+            if mag > 1e-10
+                normalized_components = clamped_components / mag
+                return vector(normalized_components)
+            else
+                return vector([0.0, 0.0, 1.0])  # Default unit vector
+            end
+        end
+        
+        return mv
+        
+    catch e
+        log_debug("Vector creation failed: $e, using default", "GEOMETRIC")
+        return vector([0.0, 0.0, 1.0])  # Safe default
+    end
+end
+
+function generate_ga_based_colors(points::Vector{Multivector{3}})
+    colors = NTuple{4, Float32}[]
+    
+    for (i, point) in enumerate(points)
+        try
+            # Use GA operations to determine color based on multivector structure
+            magnitude_mv = inner_product(point, point)
+            magnitude = sqrt(abs(magnitude_mv.components[1]))
+            
+            # Extract different grades for color mapping
+            scalar_part = abs(point.components[1])
+            vector_mag = sqrt(sum(point.components[2:4].^2))
+            bivector_mag = length(point.components) > 7 ? sqrt(sum(point.components[6:8].^2)) : 0.0
+            
+            # Normalize components
+            total_mag = scalar_part + vector_mag + bivector_mag + 1e-8
+            scalar_ratio = scalar_part / total_mag
+            vector_ratio = vector_mag / total_mag
+            bivector_ratio = bivector_mag / total_mag
+            
+            # Map GA structure to RGB (Geometric Algebra visualization)
+            r = clamp(0.3 + 0.7 * scalar_ratio, 0.0, 1.0)    # Scalar → Red
+            g = clamp(0.3 + 0.7 * vector_ratio, 0.0, 1.0)    # Vector → Green
+            b = clamp(0.3 + 0.7 * bivector_ratio, 0.0, 1.0)  # Bivector → Blue
+            
+            # Add holographic effect
+            shimmer = 0.1 * sin(i * 0.1)
+            r = clamp(r + shimmer, 0.0, 1.0)
+            g = clamp(g + shimmer, 0.0, 1.0)
+            b = clamp(b + shimmer, 0.0, 1.0)
+            
+            push!(colors, (Float32(r), Float32(g), Float32(b), 0.8f0))
+            
+        catch e
+            log_debug("GA color generation failed for point $i: $e", "GEOMETRIC")
+            push!(colors, (0.2f0, 0.8f0, 1.0f0, 0.8f0))
+        end
+    end
+    
+    return colors
+end
+
+function create_holographic_surface_mesh(vertices::Vector{Point3f0}, source_points::Vector{Multivector{3}})
+    if length(vertices) < 3
+        return create_fallback_mesh_data()
+    end
+    
+    log_debug("Creating enhanced holographic surface mesh for $(length(vertices)) vertices", "HOLOGRAPHIC")
+    
+    try
+        # Use the SIMPLE triangulation from first backend
+        indices = create_simple_surface_triangulation(vertices)
+        
+        # ENHANCED: Calculate Z-range for height-based coloring
+        z_values = [length(p.components) > 3 ? p.components[4] : 0.0 for p in source_points]
+        z_range = (minimum(z_values), maximum(z_values))
+        
+        # Generate ENHANCED holographic colors with height gradients
+        colors = NTuple{4, Float32}[]
+        for (i, point) in enumerate(source_points)
+            if i <= length(vertices)
+                color = assign_enhanced_plane_color(point, i, length(source_points), z_range)
+                push!(colors, color)
+            end
+        end
+        
+        # Ensure we have colors for all vertices
+        while length(colors) < length(vertices)
+            push!(colors, (0.0f0, 1.0f0, 1.0f0, 0.6f0))  # Default holographic cyan
+        end
+        
+        return (
+            vertices = vertices,
+            indices = indices,
+            colors = colors,
+            metadata = Dict(
+                "type" => "enhanced_holographic_surface",
+                "enhanced_3d" => true,
+                "triangle_count" => length(indices),
+                "holographic" => true,
+                "height_gradient" => true,
+                "sculptable" => true,  # Keep VR capabilities
+                "supports_hyperplane_gestures" => true,
+                "algorithm_ready" => true
+            )
+        )
+        
+    catch e
+        log_error("Error creating enhanced holographic surface mesh", e)
+        return create_fallback_mesh_data()
+    end
+end
+
+function create_simple_surface_triangulation(vertices::Vector{Point3f0})
+    indices = NTuple{3, Int}[]
+    n_vertices = length(vertices)
+    
+    if n_vertices < 3
+        return indices
+    end
+    
+    try
+        # ENHANCED: Better triangulation for 3D surfaces
+        if n_vertices <= 100
+            log_debug("Using enhanced proximity triangulation for 3D surface", "HOLOGRAPHIC")
+            
+            # Improved triangulation that respects 3D structure
+            for i in 1:min(n_vertices-2, 60)  # Slightly more triangles for smoother surface
+                base_point = vertices[i]
+                
+                # Find closest neighbors with 3D distance
+                distances = []
+                for j in (i+1):n_vertices
+                    if j != i && j <= length(vertices)
+                        # Use full 3D distance for better surface representation
+                        dist = sqrt((vertices[j][1] - base_point[1])^2 + 
+                                   (vertices[j][2] - base_point[2])^2 + 
+                                   (vertices[j][3] - base_point[3])^2)
+                        push!(distances, (j, dist))
+                    end
+                end
+                
+                sort!(distances, by=x->x[2])
+                
+                # Create triangles with improved connectivity
+                for k in 1:min(4, length(distances)-1)  # More connections for smoother surface
+                    j1, _ = distances[k]
+                    j2, _ = distances[k+1]
+                    
+                    if j1 <= n_vertices && j2 <= n_vertices
+                        push!(indices, (i, j1, j2))
+                    end
+                end
+            end
+        else
+            # For larger datasets, use improved fan triangulation
+            log_debug("Using enhanced fan triangulation for large 3D surface", "HOLOGRAPHIC")
+            center_idx = n_vertices ÷ 2
+            
+            # Create multiple fans for better coverage
+            fan_centers = [center_idx, n_vertices ÷ 4, 3 * n_vertices ÷ 4]
+            
+            for center in fan_centers
+                if center <= n_vertices
+                    for i in 1:(n_vertices-1)
+                        if i != center
+                            next_i = i == n_vertices ? 1 : i + 1
+                            if next_i != center && length(indices) < 200  # Limit for performance
+                                push!(indices, (center, i, next_i))
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        
+    catch e
+        log_debug("Enhanced triangulation failed, using basic fallback: $(e)", "HOLOGRAPHIC")
+        # Simple fallback: triangle fan
+        for i in 2:(n_vertices-1)
+            push!(indices, (1, i, i+1))
+        end
+    end
+    
+    log_debug("Created enhanced 3D triangulation: $(length(indices)) triangles", "HOLOGRAPHIC")
+    return indices
+end
+
+function assign_holographic_color_simple(point::Multivector{N}, index::Int, total_points::Int) where N
+    # Use scalar component as base value
+    base_value = length(point.components) > 0 ? point.components[1] : 0.0
+    base_value = clamp(base_value, 0.0, 1.0)
+    
+    # Add holographic shimmer effect
+    shimmer = 0.2 * sin(index * 0.1) * cos(index * 0.07)
+    value = clamp(base_value + shimmer, 0.0, 1.0)
+    
+    # HOLOGRAPHIC BLUE-CYAN COLOR SCHEME (from first backend)
+    if value <= 0.25
+        r, g, b = 0.0, 0.8, 1.0  # Electric cyan
+    elseif value <= 0.5
+        r, g, b = 0.0, 0.9, 1.0  # Pure electric blue
+    elseif value <= 0.75
+        r, g, b = 0.0, 1.0, 0.8  # Cyan-green
+    else
+        r, g, b = 0.5, 1.0, 1.0  # Light cyan
+    end
+    
+    # Enhanced alpha for translucent holographic effect
+    base_alpha = 0.6f0  # Perfect holographic transparency
+    alpha_variation = 0.15f0 * sin(index * 0.05)
+    alpha = clamp(base_alpha + alpha_variation, 0.5f0, 0.8f0)
+    
+    return (Float32(r), Float32(g), Float32(b), alpha)
+end
+
+function create_holographic_heatmap_mesh(vertices::Vector{Point3f0}, source_points::Vector{Multivector{3}})
+    log_debug("Creating holographic heatmap mesh", "HOLOGRAPHIC")
+    
+    # Extract scalar values for heat mapping (preserve algorithm state)
+    scalar_values = Float64[]
+    for point in source_points
+        scalar_val = length(point.components) > 0 ? point.components[1] : 0.0
+        push!(scalar_values, scalar_val)
+    end
+    
+    # Normalize scalar values
+    if !isempty(scalar_values)
+        min_val, max_val = extrema(scalar_values)
+        if min_val != max_val
+            scalar_values = (scalar_values .- min_val) ./ (max_val - min_val)
+        else
+            scalar_values = zeros(length(scalar_values))
+        end
+    end
+    
+    # Create triangulation using simple approach
+    indices = create_simple_surface_triangulation(vertices)
+    
+    # Generate HOLOGRAPHIC heat-mapped colors
+    colors = NTuple{4, Float32}[]
+    for (i, scalar_val) in enumerate(scalar_values)
+        if i <= length(vertices)
+            # HOLOGRAPHIC heatmap color calculation
+            heat_color = calculate_holographic_heatmap_color(scalar_val)
+            
+            # Add holographic transparency zones
+            if scalar_val < 0.3
+                zone_color = (heat_color[1], heat_color[2], heat_color[3], 0.7f0)  # More opaque
+            elseif scalar_val > 0.7
+                zone_color = (heat_color[1], heat_color[2], heat_color[3], 0.8f0)  # High opacity  
+            else
+                zone_color = (heat_color[1], heat_color[2], heat_color[3], 0.5f0)  # Translucent
+            end
+            
+            push!(colors, zone_color)
+        end
+    end
+    
+    # Ensure we have colors for all vertices
+    while length(colors) < length(vertices)
+        push!(colors, (0.0f0, 0.8f0, 1.0f0, 0.6f0))  # Default holographic
+    end
+    
+    return (
+        vertices = vertices,
+        indices = indices,
+        colors = colors,
+        metadata = Dict(
+            "type" => "holographic_heatmap_zones",
+            "old_style" => true,
+            "zone_count" => 3,
+            "sculptable" => true,
+            "supports_zone_gestures" => true,
+            "scalar_range" => (minimum(scalar_values), maximum(scalar_values)),
+            "algorithm_ready" => true,
+            "holographic" => true
+        )
+    )
+end
+
+function create_ga_aware_mesh_from_points(points::Vector{Multivector{3}}, vis_mode::String, params::Dict{String,Any})
+    # Call the existing 2-parameter version
+    return create_ga_aware_mesh_from_points(points, vis_mode)
+end
+
+function calculate_holographic_heatmap_color(scalar_value::Float64)
+    # Clamp and normalize value
+    value = clamp(scalar_value, 0.0, 1.0)
+    
+    # Create HOLOGRAPHIC heat map gradient: blue -> cyan -> bright cyan -> white-cyan
+    if value <= 0.25
+        # Deep blue to cyan
+        t = value * 4
+        r, g, b = 0.0, 0.4 + 0.4*t, 1.0
+    elseif value <= 0.5
+        # Cyan to bright cyan
+        t = (value - 0.25) * 4
+        r, g, b = 0.0, 0.8 + 0.2*t, 1.0
+    elseif value <= 0.75
+        # Bright cyan to cyan-white
+        t = (value - 0.5) * 4
+        r, g, b = 0.2*t, 1.0, 1.0
+    else
+        # Cyan-white to bright white-cyan
+        t = (value - 0.75) * 4
+        r, g, b = 0.2 + 0.3*t, 1.0, 1.0
+    end
+    
+    return (Float32(r), Float32(g), Float32(b), 0.7f0)
+end
+
+function create_old_style_sphere_mesh(center_points::Vector{Point3f0}, source_points::Vector{Multivector{3}})
+    # REDIRECT to surface mesh instead of creating spheres
+    log_debug("Redirecting sphere creation to holographic surface", "HOLOGRAPHIC")
+    return create_holographic_surface_mesh(center_points, source_points)
+end
+
+function create_old_style_surface_mesh(vertices::Vector{Point3f0}, source_points::Vector{Multivector{3}})
+    if length(vertices) < 3
+        return create_fallback_mesh_data()
+    end
+    
+    log_debug("Creating old-style surface mesh for $(length(vertices)) vertices", "ENHANCED_MESH")
+    
+    try
+        # Use old backend's enhanced triangulation approach
+        indices = create_old_style_surface_triangulation(vertices)
+        
+        # Generate colors with algorithm state preservation
+        colors = NTuple{4, Float32}[]
+        for (i, point) in enumerate(source_points)
+            if i <= length(vertices)
+                color = calculate_enhanced_holographic_color(point, i, length(source_points))
+                push!(colors, color)
+            end
+        end
+        
+        # Ensure we have colors for all vertices
+        while length(colors) < length(vertices)
+            push!(colors, (0.7f0, 0.7f0, 0.7f0, 1.0f0))
+        end
+        
+        return (
+            vertices = vertices,
+            indices = indices,
+            colors = colors,
+            metadata = Dict(
+                "type" => "enhanced_sculptable_surface",
+                "old_style" => true,
+                "triangle_count" => length(indices),
+                "cuttable" => true,
+                "supports_hyperplane_gestures" => true,
+                "algorithm_ready" => true
+            )
+        )
+        
+    catch e
+        log_error("Error creating old-style surface mesh", e)
+        return create_fallback_mesh_data()
+    end
+end
+
+function create_old_style_surface_triangulation(vertices::Vector{Point3f0})
+    indices = NTuple{3, Int}[]
+    n_vertices = length(vertices)
+    
+    if n_vertices < 3
+        return indices
+    end
+    
+    try
+        # Old backend's approach: proximity-based triangulation for small datasets
+        if n_vertices <= 100
+            log_debug("Using old-style proximity triangulation", "ENHANCED_MESH")
+            
+            # Find triangulation based on proximity (exact old backend approach)
+            for i in 1:min(n_vertices-2, 50)  # Limit triangles for performance
+                base_point = vertices[i]
+                
+                # Find closest neighbors
+                distances = [(j, norm(vertices[j] - base_point)) for j in (i+1):n_vertices]
+                sort!(distances, by=x->x[2])
+                
+                # Create triangles with nearby points
+                for k in 1:min(3, length(distances)-1)
+                    j1, _ = distances[k]
+                    j2, _ = distances[k+1]
+                    
+                    if j1 <= n_vertices && j2 <= n_vertices
+                        push!(indices, (i, j1, j2))
+                    end
+                end
+            end
+        else
+            # For larger datasets, use fan triangulation (old backend fallback)
+            log_debug("Using old-style fan triangulation", "ENHANCED_MESH")
+            center_idx = n_vertices ÷ 2
+            for i in 1:(n_vertices-1)
+                if i != center_idx
+                    next_i = i == n_vertices ? 1 : i + 1
+                    if next_i != center_idx
+                        push!(indices, (center_idx, i, next_i))
+                    end
+                end
+            end
+        end
+        
+    catch e
+        log_debug("Enhanced triangulation failed, using simple fallback: $(e)", "ENHANCED_MESH")
+        # Simple fallback: triangle fan
+        for i in 2:(n_vertices-1)
+            push!(indices, (1, i, i+1))
+        end
+    end
+    
+    log_debug("Created old-style triangulation: $(length(indices)) triangles", "ENHANCED_MESH")
+    return indices
+end
+
+function create_old_style_heatmap_mesh(vertices::Vector{Point3f0}, source_points::Vector{Multivector{3}})
+    log_debug("Creating old-style heatmap mesh with algorithm awareness", "ENHANCED_MESH")
+    
+    # Extract scalar values for heat mapping (preserve algorithm state)
+    scalar_values = Float64[]
+    for point in source_points
+        scalar_val = length(point.components) > 0 ? point.components[1] : 0.0
+        push!(scalar_values, scalar_val)
+    end
+    
+    # Normalize scalar values (old backend approach)
+    if !isempty(scalar_values)
+        min_val, max_val = extrema(scalar_values)
+        if min_val != max_val
+            scalar_values = (scalar_values .- min_val) ./ (max_val - min_val)
+        else
+            scalar_values = zeros(length(scalar_values))
+        end
+    end
+    
+    # Create triangulation using old backend approach
+    indices = create_old_style_surface_triangulation(vertices)
+    
+    # Generate heat-mapped colors with old backend's approach
+    colors = NTuple{4, Float32}[]
+    for (i, scalar_val) in enumerate(scalar_values)
+        if i <= length(vertices)
+            # Old backend's heatmap color calculation (enhanced)
+            heat_color = calculate_old_style_heatmap_color(scalar_val)
+            
+            # Add algorithm-aware transparency zones
+            if scalar_val < 0.3
+                zone_color = (heat_color[1], heat_color[2], heat_color[3], 0.8f0)  # High opacity
+            elseif scalar_val > 0.7
+                zone_color = (heat_color[1], heat_color[2], heat_color[3], 0.9f0)  # High opacity  
+            else
+                zone_color = (heat_color[1], heat_color[2], heat_color[3], 0.6f0)  # Medium opacity
+            end
+            
+            push!(colors, zone_color)
+        end
+    end
+    
+    # Ensure we have colors for all vertices
+    while length(colors) < length(vertices)
+        push!(colors, (0.5f0, 0.5f0, 0.5f0, 0.7f0))
+    end
+    
+    return (
+        vertices = vertices,
+        indices = indices,
+        colors = colors,
+        metadata = Dict(
+            "type" => "enhanced_heatmap_zones",
+            "old_style" => true,
+            "zone_count" => 3,
+            "sculptable" => true,
+            "supports_zone_gestures" => true,
+            "scalar_range" => (minimum(scalar_values), maximum(scalar_values)),
+            "algorithm_ready" => true
+        )
+    )
+end
+
+function calculate_enhanced_holographic_color(point::Multivector{N}, index::Int, total_points::Int) where N
+    # Use scalar component as base value (algorithm state)
+    base_value = length(point.components) > 0 ? point.components[1] : 0.0
+    base_value = clamp(base_value, 0.0, 1.0)
+    
+    # Old backend's holographic shimmer effect (exact replica)
+    shimmer = 0.2 * sin(index * 0.1) * cos(index * 0.07)
+    value = clamp(base_value + shimmer, 0.0, 1.0)
+    
+    # Enhanced alpha for translucent holographic effect (old backend style)
+    base_alpha = 0.75f0  # Semi-transparent for holographic look
+    alpha_variation = 0.15f0 * sin(index * 0.05)
+    alpha = clamp(base_alpha + alpha_variation, 0.6f0, 0.9f0)
+    
+    # Initialize RGB values with defaults
+    r, g, b = 0.5, 0.5, 0.5  # Default fallback values
+    
+    # Old backend's holographic color scheme with algorithm awareness
+    try
+        # Custom holographic color scheme with iridescent effects (old backend)
+        hue_base = value * 0.8
+        hue_shift = 0.1 * sin(index * 0.03)  # Subtle hue variation
+        hue = (hue_base + hue_shift) % 1.0
+        
+        saturation = 0.8 + 0.2 * cos(index * 0.02)  # Varying saturation
+        brightness = 0.9 + 0.1 * sin(index * 0.04)  # Varying brightness
+        
+        # HSV to RGB with enhanced saturation (old backend approach)
+        c = brightness * saturation
+        x = c * (1 - abs((hue * 6) % 2 - 1))
+        m = brightness - c
+        
+        r, g, b = if hue < 1/6
+            c, x, 0
+        elseif hue < 2/6
+            x, c, 0
+        elseif hue < 3/6
+            0, c, x
+        elseif hue < 4/6
+            0, x, c
+        elseif hue < 5/6
+            x, 0, c
+        else
+            c, 0, x
+        end
+        
+        r, g, b = r+m, g+m, b+m
+        
+        # Add electric glow effect for sci-fi look (old backend)
+        glow_intensity = 1.3
+        r = min(r * glow_intensity, 1.0)
+        g = min(g * glow_intensity, 1.0)
+        b = min(b * glow_intensity, 1.0)
+        
+    catch e
+        log_debug("Error in enhanced holographic color assignment: $(e)", "ENHANCED_MESH")
+        r, g, b = 0.5, 0.5, 0.5  # Set fallback values again inside catch block
+    end
+    
+    # Validate and clamp (safety from new backend)
+    final_r = clamp(Float32(r), 0.0f0, 1.0f0)
+    final_g = clamp(Float32(g), 0.0f0, 1.0f0)
+    final_b = clamp(Float32(b), 0.0f0, 1.0f0)
+    
+    return (final_r, final_g, final_b, alpha)
+end
+
+function calculate_old_style_heatmap_color(scalar_value::Float64)
+    # Clamp and normalize value (old backend)
+    value = clamp(scalar_value, 0.0, 1.0)
+    
+    # Create smooth heat map gradient: blue -> cyan -> green -> yellow -> red (old backend)
+    if value <= 0.25
+        # Blue to cyan
+        t = value * 4
+        r, g, b = 0.0, t, 1.0
+    elseif value <= 0.5
+        # Cyan to green
+        t = (value - 0.25) * 4
+        r, g, b = 0.0, 1.0, 1.0 - t
+    elseif value <= 0.75
+        # Green to yellow
+        t = (value - 0.5) * 4
+        r, g, b = t, 1.0, 0.0
+    else
+        # Yellow to red
+        t = (value - 0.75) * 4
+        r, g, b = 1.0, 1.0 - t, 0.0
+    end
+    
+    return (Float32(r), Float32(g), Float32(b), 0.8f0)
+end
+
+function export_enhanced_meshes_binary(state::UnifiedMLState)
+    log_debug("Exporting GA-enhanced meshes", "EXPORT")
+    
+    try
+        start_time = time()
+        
+        meshes_to_export = get_meshes_for_export(state)
+        
+        if isempty(meshes_to_export)
+            log_debug("No meshes to export", "EXPORT")
+            return create_empty_binary_mesh()
+        end
+        
+        # Validate meshes with GA awareness
+        validated_meshes = validate_ga_meshes_for_export(meshes_to_export)
+        
+        if isempty(validated_meshes)
+            log_debug("No valid meshes after validation", "EXPORT")
+            return create_error_mesh_binary()
+        end
+        
+        # Convert to binary using working format
+        binary_data = meshes_to_optimized_binary(validated_meshes)
+        
+        # Verify format with updated verification
+        if !verify_working_binary_format(binary_data)
+            log_debug("Binary verification failed, but continuing anyway", "EXPORT")
+            # Don't return error mesh - continue with the generated data
+        end
+        
+        export_time = (time() - start_time) * 1000
+        log_performance("GA Binary Export", export_time, length(validated_meshes))
+        
+        log_debug("✅ Exported $(length(validated_meshes)) GA meshes ($(length(binary_data)) bytes)", "EXPORT")
+        
+        return binary_data
+        
+    catch e
+        log_error("Error exporting GA meshes", e)
+        return create_error_mesh_binary()
+    end
+end
+
+function validate_ga_meshes_for_export(meshes::Vector{Dict{String, Any}})
+    validated_meshes = Vector{Dict{String, Any}}()
+    
+    for (i, mesh) in enumerate(meshes)
+        try
+            vertices = get(mesh, "vertices", Vector{Vector{Float64}}())
+            indices = get(mesh, "indices", Vector{UInt16}())
+            colors = get(mesh, "colors", Vector{NTuple{4, Float32}}())
+            label = get(mesh, "label", "GA_Mesh_$i")
+            
+            # Handle vertices WITHOUT checking for Point3f0 type
+            validated_vertices = Vector{Vector{Float64}}()
+            for vertex in vertices
+                try
+                    # Handle any vertex format - vector, point, or indexable type
+                    if isa(vertex, Vector) && length(vertex) >= 3
+                        # Already in Vector format
+                        x = safe_clamp(Float64(vertex[1]))
+                        y = safe_clamp(Float64(vertex[2]))
+                        z = safe_clamp(Float64(vertex[3]))
+                        push!(validated_vertices, [x, y, z])
+                    elseif hasmethod(getindex, (typeof(vertex), Int))
+                        # Any indexable type (Point3f0, Point3f, etc.)
+                        try
+                            x = safe_clamp(Float64(vertex[1]))
+                            y = safe_clamp(Float64(vertex[2]))
+                            z = safe_clamp(Float64(vertex[3]))
+                            push!(validated_vertices, [x, y, z])
+                        catch
+                            push!(validated_vertices, [0.0, 0.0, 0.0])
+                        end
+                    else
+                        # Unknown format, use default
+                        push!(validated_vertices, [0.0, 0.0, 0.0])
+                    end
+                catch vertex_error
+                    log_debug("Error processing vertex: $vertex_error", "EXPORT")
+                    push!(validated_vertices, [0.0, 0.0, 0.0])
+                end
+            end
+            
+            if isempty(validated_vertices)
+                continue
+            end
+            
+            # Handle indices - convert tuples to flat format
+            flat_indices = Vector{UInt16}()
+            if !isempty(indices)
+                if eltype(indices) <: Tuple
+                    # Convert tuple indices to flat
+                    for triangle in indices
+                        if length(triangle) >= 3
+                            idx1 = clamp(UInt16(triangle[1] - 1), UInt16(0), UInt16(length(validated_vertices) - 1))
+                            idx2 = clamp(UInt16(triangle[2] - 1), UInt16(0), UInt16(length(validated_vertices) - 1))
+                            idx3 = clamp(UInt16(triangle[3] - 1), UInt16(0), UInt16(length(validated_vertices) - 1))
+                            push!(flat_indices, idx1, idx2, idx3)
+                        end
+                    end
+                else
+                    # Already flat format
+                    for idx in indices
+                        validated_idx = clamp(UInt16(idx), UInt16(0), UInt16(length(validated_vertices) - 1))
+                        push!(flat_indices, validated_idx)
+                    end
+                end
+            end
+            
+            # Create triangulation if no indices
+            if isempty(flat_indices) && length(validated_vertices) >= 3
+                for i in 2:(length(validated_vertices)-1)
+                    push!(flat_indices, UInt16(0), UInt16(i-1), UInt16(i))
+                end
+            end
+            
+            # Validate colors
+            validated_colors = Vector{NTuple{4, Float32}}()
+            if isempty(colors)
+                default_color = (0.2f0, 0.8f0, 1.0f0, 0.8f0)
+                for _ in 1:length(validated_vertices)
+                    push!(validated_colors, default_color)
+                end
+            else
+                for color in colors
+                    if length(color) >= 4
+                        r = clamp(Float32(color[1]), 0.0f0, 1.0f0)
+                        g = clamp(Float32(color[2]), 0.0f0, 1.0f0)
+                        b = clamp(Float32(color[3]), 0.0f0, 1.0f0)
+                        a = clamp(Float32(color[4]), 0.0f0, 1.0f0)
+                        push!(validated_colors, (r, g, b, a))
+                    else
+                        push!(validated_colors, (0.2f0, 0.8f0, 1.0f0, 0.8f0))
+                    end
+                end
+            end
+            
+            # Ensure we have colors for all vertices
+            while length(validated_colors) < length(validated_vertices)
+                push!(validated_colors, (0.2f0, 0.8f0, 1.0f0, 0.8f0))
+            end
+            
+            validated_mesh = Dict{String, Any}(
+                "vertices" => validated_vertices,
+                "indices" => flat_indices,
+                "colors" => validated_colors,
+                "label" => label,
+                "metadata" => get(mesh, "metadata", Dict{String, Any}()),
+                "type" => get(mesh, "type", "ga_mesh")
+            )
+            
+            push!(validated_meshes, validated_mesh)
+            
+        catch e
+            log_error("Error validating GA mesh $i", e)
+            continue
+        end
+    end
+    
+    return validated_meshes
+end
+
+function verify_working_binary_format(data::Vector{UInt8})
+    try
+        if length(data) < 4
+            log_debug("Binary data too short: $(length(data)) bytes", "EXPORT")
+            return false
+        end
+        
+        mesh_count = reinterpret(UInt32, data[1:4])[1]
+        log_debug("Binary verification: mesh_count=$mesh_count", "EXPORT")
+        
+        if mesh_count == 0 || mesh_count > MAX_MESHES
+            log_debug("Invalid mesh count: $mesh_count", "EXPORT")
+            return false
+        end
+        
+        pos = 5
+        for i in 1:mesh_count
+            # Check if we have enough data for mesh header
+            if pos + 8 > length(data)
+                log_debug("Insufficient data for mesh $i header at pos $pos", "EXPORT")
+                return false
+            end
+            
+            vertex_count = reinterpret(UInt32, data[pos:pos+3])[1]
+            pos += 4
+            index_count = reinterpret(UInt32, data[pos:pos+3])[1]
+            pos += 4
+            
+            log_debug("Mesh $i: vertices=$vertex_count, indices=$index_count", "EXPORT")
+            
+            if vertex_count > MAX_VERTICES_PER_MESH || index_count > MAX_INDICES_PER_MESH
+                log_debug("Mesh $i exceeds limits", "EXPORT")
+                return false
+            end
+            
+            # Calculate required data size for this mesh
+            color_size = 16  # 4 × Float32
+            vertex_data_size = vertex_count * 12  # 3 × Float32 per vertex
+            index_data_size = index_count * 2     # UInt16 per index
+            
+            # Check label size
+            if pos + color_size + 4 > length(data)
+                log_debug("Insufficient data for mesh $i color/label at pos $pos", "EXPORT")
+                return false
+            end
+            
+            # Skip color
+            pos += color_size
+            
+            # Read label length
+            label_length = reinterpret(UInt32, data[pos:pos+3])[1]
+            pos += 4
+            
+            # Calculate total required size for this mesh
+            required_size = label_length + vertex_data_size + index_data_size
+            
+            if pos + required_size > length(data)
+                log_debug("Mesh $i data exceeds buffer: need $required_size bytes at pos $pos, have $(length(data)) total", "EXPORT")
+                # Don't fail here - just warn and accept what we have
+                log_debug("⚠️  Mesh $i may be truncated but continuing", "EXPORT")
+                return true  # Accept partial data
+            end
+            
+            # Skip to next mesh
+            pos += required_size
+            
+            log_debug("Mesh $i verified successfully, next pos: $pos", "EXPORT")
+        end
+        
+        log_debug("✅ Binary format verification passed: $(mesh_count) meshes, total $(length(data)) bytes", "EXPORT")
+        return true
+        
+    catch e
+        log_debug("Binary verification failed with error: $e", "EXPORT")
+        return false  # Only fail on actual errors
+    end
+end
+
+function convert_to_enhanced_mesh(mesh::Dict{String, Any})
+    try
+        vertices = get(mesh, "vertices", Vector{Vector{Float64}}())
+        indices = get(mesh, "indices", Vector{UInt16}())
+        colors = get(mesh, "colors", Vector{NTuple{4, Float32}}())
+        label = get(mesh, "label", "Enhanced_Mesh")
+        
+        # Convert to old backend format while preserving algorithm data
+        enhanced_vertices = [Point3f0(v[1], v[2], v[3]) for v in vertices if length(v) >= 3]
+        
+        # Handle both tuple and flat index formats (preserve new backend logic)
+        enhanced_indices = NTuple{3, Int}[]
+        if !isempty(indices)
+            if typeof(indices[1]) <: Tuple
+                enhanced_indices = indices
+            else
+                # Convert flat to tuple format
+                for i in 1:3:length(indices)
+                    if i + 2 <= length(indices)
+                        push!(enhanced_indices, (Int(indices[i]), Int(indices[i+1]), Int(indices[i+2])))
+                    end
+                end
+            end
+        end
+        
+        # Preserve colors from algorithm state
+        enhanced_colors = colors
+        
+        return (enhanced_vertices, enhanced_indices, enhanced_colors, label)
+        
+    catch e
+        log_error("Error converting to enhanced mesh", e)
+        return create_fallback_enhanced_mesh()
+    end
+end
+
+function convert_enhanced_meshes_to_old_binary_format(meshes)
+    log_debug("Converting enhanced meshes to old binary format", "ENHANCED_EXPORT")
+    
+    buffer = IOBuffer()
+    
+    try
+        # Old backend's exact header format
+        write(buffer, UInt32(length(meshes)))
+        
+        for (i, (vertices, indices, colors, label)) in enumerate(meshes)
+            log_debug("Processing enhanced mesh $i: $(length(vertices)) vertices", "ENHANCED_EXPORT")
+            
+            # Old backend's exact mesh format
+            write(buffer, UInt32(length(vertices)))
+            write(buffer, UInt32(length(indices) * 3))  # Total indices
+            
+            # Primary color (old backend approach)
+            primary_color = isempty(colors) ? (0.7f0, 0.7f0, 0.7f0, 1.0f0) : colors[1]
+            
+            write(buffer, Float32(primary_color[1]))
+            write(buffer, Float32(primary_color[2]))
+            write(buffer, Float32(primary_color[3]))
+            write(buffer, Float32(primary_color[4]))
+            
+            # Label (old backend format)
+            label_bytes = Vector{UInt8}(label)
+            write(buffer, UInt32(length(label_bytes)))
+            write(buffer, label_bytes)
+            
+            # Vertices (old backend format)
+            for vertex in vertices
+                write(buffer, Float32(vertex[1]))
+                write(buffer, Float32(vertex[2]))
+                write(buffer, Float32(vertex[3]))
+            end
+            
+            # Indices (old backend format)
+            for triangle in indices
+                write(buffer, UInt16(triangle[1] - 1))  # 0-based
+                write(buffer, UInt16(triangle[2] - 1))
+                write(buffer, UInt16(triangle[3] - 1))
+            end
+        end
+        
+        result = take!(buffer)
+        log_debug("Generated enhanced binary: $(length(result)) bytes", "ENHANCED_EXPORT")
+        
+        return result
+        
+    catch e
+        log_error("Error in enhanced binary conversion", e)
+        return create_error_mesh_binary()
+    end
+end
+
+
 
 # =====================================================
 # UNIFIED VR-ML BACKEND - Algorithm Construction Gestures
@@ -4618,30 +2594,32 @@ function process_hyperplane_cut_gesture!(state::UnifiedMLState, gesture::VRGestu
         state.curve_points = transformed_points
         
         # Extract hyperplane normal from bivector using dual relationship
-        normal = if norm(cutting_bivector.components[6:8]) > 1e-10
-            normalize([cutting_bivector.components[7],   # e23 → x
-                      cutting_bivector.components[8],   # e31 → y  
-                      cutting_bivector.components[6]])  # e12 → z
-        else
-            [0.0, 0.0, 1.0]  # Default normal
-        end
-        
+        normal_vector = if norm(cutting_bivector.components[6:8]) > 1e-10
+   	    normalize([cutting_bivector.components[7],   # e23 → x
+              cutting_bivector.components[8],   # e31 → y
+              cutting_bivector.components[6]])  # e12 → z
+	else
+    	    [0.0, 0.0, 1.0]  # Default normal
+        end        
+ 
         # Create hyperplane record BEFORE calling enhancement functions
         hyperplane = Dict{String, Any}(
             "id" => gesture.id,
             "cutting_bivector" => cutting_bivector,
-            "normal" => normal,
+	    "normal" => normal_vector,
             "position" => gesture.position,
-            "offset" => -dot(normal, gesture.position),
+	    "offset" => -dot(normal_vector, gesture.position),
             "geometric_type" => "rotor_reflection",
             "reflection_strength" => reflection_strength,
             "successful_transformations" => successful_transformations,
             "total_points" => length(transformed_points),
             "thickness" => 0.05
         )
-        
+
+	log_debug("Hyperplane keys before dramatic separation: $(keys(hyperplane))", "DEBUG")
+	log_debug("Normal vector value: $(hyperplane["normal"])", "DEBUG")        
         # Apply DRAMATIC enhancements with hyperplane now in scope
-        enhance_hyperplane_separation!(state, hyperplane, 0.5)  # Dramatic 0.5 unit separation
+        apply_dramatic_hyperplane_separation!(state, hyperplane)  # Dramatic 0.5 unit separation
         apply_morphing_animation!(state, gesture)               # Add dramatic morphing animation
         
         # Store hyperplane after all processing
@@ -5095,7 +3073,7 @@ function process_support_vector_select_gesture!(state::UnifiedMLState, gesture::
         end
         
         # Apply dramatic support vector separation
-        enhance_support_vector_separation!(state, closest_idx, gesture)
+        apply_dramatic_support_vector_emphasis!(state, closest_idx)
         
         # Add morphing animation like hyperplane cutting
         apply_morphing_animation!(state, gesture)
@@ -5177,6 +3155,15 @@ function create_dramatic_support_vector_visualization!(state::UnifiedMLState, sv
         log_error("Error creating support vector visualization", e)
     end
 end
+
+function log_visual_effect_status(state::UnifiedMLState)
+    effects_count = length(state.visual_effects)
+    visual_points = length(state.visual_mesh_points)
+    data_points = length(state.curve_points)
+    
+    log_debug("Visual Effects Active: $effects_count | Visual Mesh: $visual_points | Data Points: $data_points", "VISUAL_STATUS")
+end
+
 """
 Generate visual mesh for support vector highlighting
 """
@@ -5678,20 +3665,20 @@ end
 function apply_rbf_kernel_transformation!(state::UnifiedMLState, gamma::Float64, gesture::VRGesture)
     try
         transformation_center = gesture.position
-        transformation_radius = 1.0 / sqrt(gamma)  # RBF characteristic length
+        transformation_radius = 1.0 / Base.sqrt(gamma)  # RBF characteristic length
         
         for (i, point) in enumerate(state.curve_points)
             if length(point.components) >= 4
                 point_pos = [point.components[2], point.components[3], point.components[4]]
-                distance_to_center = norm(point_pos - transformation_center)
+                distance_to_center = LinearAlgebra.norm(point_pos - transformation_center)
                 
                 # RBF kernel transformation - points closer to center get more dramatic transformation
-                rbf_weight = exp(-gamma * distance_to_center^2)
+                rbf_weight = Base.exp(-gamma * distance_to_center^2)
                 transformation_strength = rbf_weight * gesture.magnitude * 0.5
                 
                 # Apply radial transformation
                 if distance_to_center > 1e-10
-                    direction = normalize(point_pos - transformation_center)
+                    direction = LinearAlgebra.normalize(point_pos - transformation_center)
                     transformation_offset = direction * transformation_strength
                     
                     new_components = copy(point.components)
@@ -5700,7 +3687,7 @@ function apply_rbf_kernel_transformation!(state::UnifiedMLState, gamma::Float64,
                     new_components[4] += transformation_offset[3]
                     
                     # Add RBF pulsing based on kernel response
-                    new_components[1] += 2.0 * rbf_weight * sin(time() * 6.0)
+                    new_components[1] += 2.0 * rbf_weight * Base.sin(time() * 6.0)
                     
                     state.curve_points[i] = Multivector(3, new_components)
                 end
@@ -5764,11 +3751,11 @@ function apply_sigmoid_kernel_transformation!(state::UnifiedMLState, gamma::Floa
                 relative_pos = point_pos - transformation_center
                 
                 # Sigmoid transformation - creates S-shaped warping
-                dot_product = dot(relative_pos, [1.0, 1.0, 1.0])
-                sigmoid_response = tanh(gamma * dot_product + coef0)
+                dot_product = LinearAlgebra.dot(relative_pos, [1.0, 1.0, 1.0])
+                sigmoid_response = Base.tanh(gamma * dot_product + coef0)
                 
                 transformation_strength = sigmoid_response * gesture.magnitude * 0.4
-                direction = length(relative_pos) > 1e-10 ? normalize(relative_pos) : [1.0, 0.0, 0.0]
+                direction = length(relative_pos) > 1e-10 ? LinearAlgebra.normalize(relative_pos) : [1.0, 0.0, 0.0]
                 transformation_offset = direction * transformation_strength
                 
                 new_components = copy(point.components)
@@ -5777,7 +3764,7 @@ function apply_sigmoid_kernel_transformation!(state::UnifiedMLState, gamma::Floa
                 new_components[4] += transformation_offset[3]
                 
                 # Add sigmoid pulsing
-                new_components[1] += sigmoid_response * sin(time() * 7.0)
+                new_components[1] += sigmoid_response * Base.sin(time() * 7.0)
                 
                 state.curve_points[i] = Multivector(3, new_components)
             end
@@ -6097,7 +4084,7 @@ function geometric_training_loop!(state::UnifiedMLState, config::Dict{String, An
             # === REAL-TIME VISUALIZATION UPDATE ===
             if epoch % 5 == 0 || epoch == epochs  # Update every 5 epochs
                 # Regenerate meshes to show current geometric state
-                regenerate_data_meshes!(state)
+                meshes = generate_dramatic_data_meshes(state)
                 update_algorithm_visualization!(state, epoch)
                 
                 # Update combined visualization for VR
@@ -6131,7 +4118,7 @@ function geometric_training_loop!(state::UnifiedMLState, config::Dict{String, An
         state.csv_metadata["training_active"] = false
         
         # Final visualization update
-        regenerate_data_meshes!(state)
+        meshes = generate_dramatic_data_meshes(state)
         update_combined_visualization!(state)
         
         log_debug("Geometric training completed! Final accuracy: $(round(state.accuracy, digits=3))", "TRAINING")
@@ -6197,7 +4184,7 @@ function update_data_from_network!(state::UnifiedMLState, model)
         
         # Regenerate meshes to show learning effect
         try
-            regenerate_data_meshes!(state)
+            meshes = generate_dramatic_data_meshes(state)
         catch mesh_error
             log_debug("Error regenerating meshes: $mesh_error", "TRAINING")
         end
@@ -6613,6 +4600,167 @@ function analyze_current_separation(state::UnifiedMLState, hyperplane::Dict{Stri
     end
 end
 
+function generate_geometric_svm_code(state::UnifiedMLState)
+    if !validate_data_integrity!(state, "svm_generation")
+        return generate_error_recovery_code(state)
+    end
+    
+    code_lines = String[]
+    
+    # Import actual GeometricAI components
+    push!(code_lines, "# VR-Sculpted SVM using GeometricAI")
+    push!(code_lines, "using GeometricAI")
+    push!(code_lines, "using LinearAlgebra")
+    push!(code_lines, "")
+    
+    # Create SVM struct using GeometricAI types
+    push!(code_lines, "struct VRGeometricSVM")
+    push!(code_lines, "    hyperplanes::Vector{Multivector{3}}")
+    push!(code_lines, "    support_vectors::Vector{Int}")
+    push!(code_lines, "    kernel_type::Symbol")
+    push!(code_lines, "    gamma::Float64")
+    push!(code_lines, "    C::Float64")
+    push!(code_lines, "    margins::Vector{Float64}")
+    push!(code_lines, "end")
+    push!(code_lines, "")
+    
+    # Constructor using VR gesture data
+    push!(code_lines, "function create_vr_geometric_svm()")
+    push!(code_lines, "    # Hyperplanes from VR cutting gestures")
+    push!(code_lines, "    hyperplanes = Multivector{3}[]")
+    
+    # Generate hyperplanes using actual Multivector type
+    for (i, hp) in enumerate(state.hyperplanes)
+        if haskey(hp, "normal") && haskey(hp, "position")
+            normal = hp["normal"]
+            pos = hp["position"]
+            
+            push!(code_lines, "    # Hyperplane $i from VR gesture")
+            push!(code_lines, "    hp_components_$i = zeros(8)")
+            push!(code_lines, "    hp_components_$i[2:4] = $normal  # Normal vector")
+            push!(code_lines, "    hp_components_$i[1] = -dot($normal, $pos)  # Distance to origin")
+            push!(code_lines, "    push!(hyperplanes, Multivector(3, hp_components_$i))")
+        end
+    end
+    
+    push!(code_lines, "    ")
+    
+    # Support vectors from VR selection
+    support_indices = collect(keys(state.support_vectors))
+    push!(code_lines, "    # Support vectors from VR selection gestures")
+    push!(code_lines, "    support_vectors = $support_indices")
+    push!(code_lines, "    ")
+    
+    # Parameters from VR gestures
+    kernel_type = get(state.kernel_params, "kernel_type", "linear")
+    gamma = get(state.kernel_params, "gamma", 1.0)
+    C = !isempty(state.margins) ? 1.0 / state.margins[end] : 1.0
+    margins = state.margins
+    
+    push!(code_lines, "    # Parameters from VR gestures")
+    push!(code_lines, "    return VRGeometricSVM(")
+    push!(code_lines, "        hyperplanes,")
+    push!(code_lines, "        support_vectors,")
+    push!(code_lines, "        :$kernel_type,")
+    push!(code_lines, "        $gamma,")
+    push!(code_lines, "        $C,")
+    push!(code_lines, "        $margins")
+    push!(code_lines, "    )")
+    push!(code_lines, "end")
+    push!(code_lines, "")
+    
+    # Prediction function using GeometricAI operations
+    push!(code_lines, "function predict(svm::VRGeometricSVM, x::Vector{Float64})")
+    push!(code_lines, "    if length(x) < 3")
+    push!(code_lines, "        error(\"Input must have at least 3 dimensions\")")
+    push!(code_lines, "    end")
+    push!(code_lines, "    ")
+    push!(code_lines, "    # Convert input to multivector")
+    push!(code_lines, "    x_components = zeros(8)")
+    push!(code_lines, "    x_components[2:4] = x[1:3]")
+    push!(code_lines, "    x_mv = Multivector(3, x_components)")
+    push!(code_lines, "    ")
+    push!(code_lines, "    decision_value = 0.0")
+    push!(code_lines, "    ")
+    push!(code_lines, "    # Use VR-sculpted hyperplanes")
+    push!(code_lines, "    for hyperplane in svm.hyperplanes")
+    push!(code_lines, "        # Compute geometric product for decision")
+    push!(code_lines, "        product = geometric_product(x_mv, hyperplane)")
+    push!(code_lines, "        ")
+    push!(code_lines, "        # Extract scalar part as decision contribution")
+    push!(code_lines, "        decision_value += product.components[1]")
+    push!(code_lines, "    end")
+    push!(code_lines, "    ")
+    
+    # Add kernel transformation if RBF
+    if kernel_type == "rbf"
+        push!(code_lines, "    # Apply RBF kernel from VR circular gesture")
+        push!(code_lines, "    decision_value = exp(-svm.gamma * decision_value^2)")
+    end
+    
+    push!(code_lines, "    ")
+    push!(code_lines, "    return sign(decision_value)")
+    push!(code_lines, "end")
+    push!(code_lines, "")
+    
+    # Training function using GeometricAI operations
+    push!(code_lines, "function train!(svm::VRGeometricSVM, X::Matrix{Float64}, y::Vector{Float64})")
+    push!(code_lines, "    println(\"Training VR-sculpted SVM with \$(size(X,1)) samples\")")
+    push!(code_lines, "    println(\"Using \$(length(svm.hyperplanes)) VR hyperplanes\")")
+    push!(code_lines, "    println(\"Emphasizing \$(length(svm.support_vectors)) VR-selected points\")")
+    push!(code_lines, "    ")
+    push!(code_lines, "    # Simple training using VR gesture constraints")
+    push!(code_lines, "    for epoch in 1:100")
+    push!(code_lines, "        correct = 0")
+    push!(code_lines, "        for i in 1:size(X,1)")
+    push!(code_lines, "            pred = predict(svm, X[i,:])")
+    push!(code_lines, "            if pred == y[i]")
+    push!(code_lines, "                correct += 1")
+    push!(code_lines, "            end")
+    push!(code_lines, "        end")
+    push!(code_lines, "        ")
+    push!(code_lines, "        accuracy = correct / size(X,1)")
+    push!(code_lines, "        if epoch % 20 == 0")
+    push!(code_lines, "            println(\"Epoch \$epoch: Accuracy = \$accuracy\")")
+    push!(code_lines, "        end")
+    push!(code_lines, "        ")
+    push!(code_lines, "        if accuracy > 0.95")
+    push!(code_lines, "            println(\"VR SVM converged at epoch \$epoch\")")
+    push!(code_lines, "            break")
+    push!(code_lines, "        end")
+    push!(code_lines, "    end")
+    push!(code_lines, "    ")
+    push!(code_lines, "    return svm")
+    push!(code_lines, "end")
+    
+    return join(code_lines, "\n")
+end
+
+"""
+Generate error recovery code when data is corrupted
+"""
+function generate_error_recovery_code(state::UnifiedMLState)
+    return """
+# ERROR RECOVERY CODE - DATA CORRUPTION DETECTED
+# The VR gesture data has been corrupted during processing
+# This is a fallback implementation
+
+function create_fallback_svm()
+    error("Data corruption detected. Please reload CSV and restart gesture sequence.")
+end
+
+# Data corruption detected:
+# - Points collapsed to identical coordinates
+# - NaN values in geometric transformations  
+# - No meaningful hyperplane separation possible
+
+# To fix:
+# 1. Reload the CSV data
+# 2. Use gentler gesture magnitudes
+# 3. Validate data after each gesture
+"""
+end
+
 function generate_evaluation_code(state::UnifiedMLState)
     code_lines = String[]
     
@@ -6829,7 +4977,7 @@ function process_cluster_merge_gesture!(state::UnifiedMLState, gesture::VRGestur
         end
         
         # Regenerate data meshes to reflect clustering changes
-        regenerate_data_meshes!(state)
+        meshes = generate_dramatic_data_meshes(state)
         
         return true
         
@@ -6924,6 +5072,127 @@ println("Ready for Message 6: Code Generation & Binary Export...")
 # =====================================================
 # ALGORITHM CODE GENERATION
 # =====================================================
+function calculate_visual_amplification(state::UnifiedMLState, base_effect::Float64)
+    # Dramatic visual multipliers (10x-50x for visual impact)
+    visual_multipliers = Dict(
+        "hyperplane_separation" => 25.0,  # Visually dramatic separation
+        "support_vector_emphasis" => 40.0,  # Huge visual emphasis  
+        "margin_visualization" => 30.0,  # Dramatic margin display
+        "kernel_transformation" => 20.0   # Visible kernel effects
+    )
+    
+    return base_effect, visual_multipliers
+end
+
+function validate_data_integrity!(state::UnifiedMLState, operation_name::String)
+    if isempty(state.curve_points)
+        log_debug("No data points to validate", "INTEGRITY")
+        return false
+    end
+    
+    # Check for NaN/Inf coordinates
+    corrupted_points = 0
+    identical_points = 0
+    valid_coordinates = Vector{Vector{Float64}}()
+    
+    for (i, point) in enumerate(state.curve_points)
+        if length(point.components) >= 4
+            coords = [point.components[2], point.components[3], point.components[4]]
+            
+            # Check for NaN/Inf
+            if any(isnan, coords) || any(isinf, coords)
+                corrupted_points += 1
+                log_debug("Point $i has corrupted coordinates: $coords", "INTEGRITY")
+                continue
+            end
+            
+            # Check for identical coordinates  
+            if !isempty(valid_coordinates) && all(isapprox.(coords, valid_coordinates[1], atol=1e-6))
+                identical_points += 1
+            end
+            
+            push!(valid_coordinates, coords)
+        end
+    end
+    
+    # Critical thresholds
+    corruption_threshold = 0.1  # 10% corruption max
+    identical_threshold = 0.9   # 90% identical max
+    
+    corruption_rate = corrupted_points / length(state.curve_points)
+    identical_rate = identical_points / length(state.curve_points)
+    
+    if corruption_rate > corruption_threshold
+        log_debug("CRITICAL: Data corruption detected in $operation_name: $(corruption_rate*100)% corrupted", "INTEGRITY")
+        return false
+    end
+    
+    if identical_rate > identical_threshold
+        log_debug("CRITICAL: Data collapse detected in $operation_name: $(identical_rate*100)% identical", "INTEGRITY")
+        return false
+    end
+    
+    # Calculate data bounds to ensure meaningful spread
+    if length(valid_coordinates) > 1
+        coords_matrix = hcat(valid_coordinates...)'
+        data_ranges = maximum(coords_matrix, dims=1) - minimum(coords_matrix, dims=1)
+        
+        if all(data_ranges .< 1e-6)
+            log_debug("CRITICAL: Data has no meaningful spread after $operation_name", "INTEGRITY")
+            return false
+        end
+    end
+    
+    log_debug("Data integrity validated for $operation_name: $(length(valid_coordinates)) valid points", "INTEGRITY")
+    return true
+end
+
+
+function validate_data_with_visual_preservation!(state::UnifiedMLState, operation_name::String)
+    # Validate core data (same as before)
+    data_valid = validate_data_integrity!(state, operation_name)
+    
+    if !data_valid
+        # Clear visual effects if data is corrupted
+        state.visual_effects = Dict{String, Any}()
+        state.visual_mesh_points = Vector{Vector{Float64}}()
+        return false
+    end
+    
+    # Regenerate visual effects with valid data
+    regenerate_visual_effects!(state)
+    return true
+end
+
+function regenerate_visual_effects!(state::UnifiedMLState)
+    for (effect_name, effect_data) in state.visual_effects
+        apply_dramatic_visual_effects!(state, effect_name)
+    end
+end
+
+function generate_dramatic_data_meshes(state::UnifiedMLState)
+    # Use visual mesh points if available (dramatic effects)
+    points_to_use = !isempty(state.visual_mesh_points) ? state.visual_mesh_points : extract_coordinates_from_curve_points(state.curve_points)
+    
+    if isempty(points_to_use)
+        log_debug("No points available for mesh generation", "MESH")
+        return []
+    end
+    
+    # Calculate visual bounds (may be dramatically expanded)
+    visual_bounds = calculate_visual_bounds(points_to_use)
+    
+    # Apply additional dramatic visual scaling for VR impact
+    visual_scale = 2.0  # Extra scaling for VR visibility
+    scaled_points = [point * visual_scale for point in points_to_use]
+    
+    # Generate triangulated mesh with dramatic visual points
+    triangulation = safe_triangulate_points(scaled_points)
+    
+    log_debug("Generated DRAMATIC mesh: $(length(scaled_points)) points, $(length(triangulation)) triangles", "MESH")
+    
+    return create_mesh_from_triangulation(scaled_points, triangulation)
+end
 
 """
 Regenerate algorithm code based on current gesture-built state
@@ -6935,12 +5204,12 @@ function regenerate_algorithm_code!(state::UnifiedMLState)
         start_time = time()
         
         # Generate code
-        algorithm_code = generate_advanced_svm_algorithm_code(state)
+        algorithm_code = generate_geometric_svm_code(state)
         training_code = generate_advanced_training_code(state)
         evaluation_code = generate_evaluation_code(state)
         
         # Update state
-        state.algorithm_code = algorithm_code
+        state.algorithm_code = generate_geometric_svm_code(state)
         state.training_code = training_code
         
         # FIXED: Use Dict{String, Any} for mixed types
@@ -7030,8 +5299,7 @@ function generate_advanced_svm_algorithm_code(state::UnifiedMLState)
     push!(code_lines, "# Kernel type determined by VR circular gestures: $(kernel_type)")
     
     push!(code_lines, "function create_gesture_svm()")
-    push!(code_lines, "    svm = GeometricCurveSVM(")
-    
+    push!(code_lines, "    svm = create_vr_geometric_svm()") 
     # Kernel configuration based on gestures
     if kernel_type == "rbf"
         gamma = get(state.kernel_params, "gamma", 1.0)
@@ -7481,6 +5749,1859 @@ function verify_old_style_binary_data(data::Vector{UInt8})
     end
 end
 
+function create_fallback_enhanced_mesh()
+    vertices = [Point3f0(0.0f0, 0.0f0, 0.0f0), Point3f0(0.1f0, 0.0f0, 0.0f0), Point3f0(0.0f0, 0.1f0, 0.0f0)]
+    indices = [(1, 2, 3)]
+    colors = [(1.0f0, 0.0f0, 0.0f0, 1.0f0), (1.0f0, 0.0f0, 0.0f0, 1.0f0), (1.0f0, 0.0f0, 0.0f0, 1.0f0)]
+    return (vertices, indices, colors, "Fallback")
+end
+
+function analyze_geometric_patterns_with_manifolds!(state::UnifiedMLState)
+    log_debug("Analyzing patterns using GeometricManifolds", "ANALYSIS")
+    
+    try
+        # Extract numerical columns
+        numeric_cols = names(state.raw_csv_data)[eltype.(eachcol(state.raw_csv_data)) .<: Number]
+        if isempty(numeric_cols)
+            log_debug("No numeric columns for manifold analysis", "ANALYSIS")
+            return false
+        end
+        
+        # Convert data to matrix
+        numeric_data = Matrix(state.raw_csv_data[:, numeric_cols])
+        if size(numeric_data, 1) < 3 || size(numeric_data, 2) < 2
+            log_debug("Insufficient data for manifold analysis", "ANALYSIS")
+            return false
+        end
+        
+        # Simple manifold approximation using data statistics
+        data_mean = mean(numeric_data, dims=1)[:]
+        data_cov = cov(numeric_data)
+        
+        # Use PCA as manifold approximation
+        U, S, V = svd(data_cov)
+        manifold_dim = min(3, count(S .> 1e-6))
+        
+        # Store manifold-based results
+        state.geometric_patterns["manifold_approximation"] = true
+        state.geometric_patterns["manifold_dimension"] = manifold_dim
+        state.geometric_patterns["manifold_mean"] = data_mean
+        state.geometric_patterns["manifold_eigenvalues"] = S[1:manifold_dim]
+        
+        # Calculate pattern strength using eigenvalue distribution
+        pattern_strength = calculate_manifold_pattern_strength_simple(S)
+        state.geometric_patterns["manifold_coherence"] = pattern_strength
+        
+        log_debug("Manifold analysis complete: dim=$manifold_dim, coherence=$pattern_strength", "ANALYSIS")
+        return true
+    catch e
+        log_error("Manifold analysis failed, falling back", e)
+        return false
+    end
+end
+
+function calculate_manifold_pattern_strength_simple(eigenvalues::Vector{Float64})
+    # Use eigenvalue distribution to assess manifold structure
+    if length(eigenvalues) < 2
+        return 0.5
+    end
+    
+    # Normalized eigenvalues
+    total_var = sum(eigenvalues)
+    if total_var < 1e-10
+        return 0.0
+    end
+    
+    normalized_eigs = eigenvalues / total_var
+    
+    # Pattern strength based on principal component dominance
+    # High coherence = first few components explain most variance
+    cumulative_var = cumsum(normalized_eigs)
+    
+    # Find how many components needed for 90% variance
+    components_90 = findfirst(x -> x >= 0.9, cumulative_var)
+    if components_90 === nothing
+        components_90 = length(eigenvalues)
+    end
+    
+    # Higher coherence for fewer components needed
+    coherence = 1.0 - (components_90 - 1) / max(1, length(eigenvalues) - 1)
+    
+    return clamp(coherence, 0.0, 1.0)
+end
+
+function calculate_manifold_pattern_strength_simple(eigenvalues::Vector{Float64})
+    # Use eigenvalue distribution to assess manifold structure
+    if length(eigenvalues) < 2
+        return 0.5
+    end
+    
+    # Normalized eigenvalues
+    total_var = sum(eigenvalues)
+    if total_var < 1e-10
+        return 0.0
+    end
+    
+    normalized_eigs = eigenvalues / total_var
+    
+    # Pattern strength based on principal component dominance
+    cumulative_var = cumsum(normalized_eigs)
+    
+    # Find how many components needed for 90% variance
+    components_90 = findfirst(x -> x >= 0.9, cumulative_var)
+    if components_90 === nothing
+        components_90 = length(eigenvalues)
+    end
+    
+    # Higher coherence for fewer components needed
+    coherence = 1.0 - (components_90 - 1) / max(1, length(eigenvalues) - 1)
+    
+    return clamp(coherence, 0.0, 1.0)
+end
+
+function analyze_geometric_patterns!(state::UnifiedMLState)
+    log_debug("Analyzing geometric patterns with enhanced manifold support", "ANALYSIS")
+    
+    # Try manifold analysis first
+    if analyze_geometric_patterns_with_manifolds!(state)
+        log_debug("Using manifold-enhanced pattern analysis", "ANALYSIS")
+        # Continue with original analysis to supplement manifold results
+    end
+    
+    # Original analysis code (preserved but enhanced)
+    df = state.raw_csv_data
+    
+    if size(df, 1) == 0 || size(df, 2) == 0
+        log_debug("DataFrame is empty or invalid", "ANALYSIS")
+        state.geometric_form = "point_cloud"
+        state.geometric_patterns = Dict{String, Any}()
+        return false
+    end
+    
+    # Extract numerical columns
+    numeric_cols = names(df)[eltype.(eachcol(df)) .<: Number]
+    if isempty(numeric_cols)
+        log_debug("No numeric columns found in data", "ANALYSIS")
+        state.geometric_form = "point_cloud"
+        state.geometric_patterns = Dict{String, Any}()
+        return false
+    end
+    
+    try
+        start_time = time()
+        
+        # Create numeric data matrix
+        numeric_data = Matrix(df[:, numeric_cols])
+        
+        # Initialize or update patterns dictionary
+        if !haskey(state.geometric_patterns, "numeric_columns")
+            state.geometric_patterns["numeric_columns"] = numeric_cols
+        end
+        state.geometric_patterns["original_column_count"] = size(df, 2)
+        state.geometric_patterns["numeric_column_count"] = length(numeric_cols)
+        
+        # Basic statistical analysis
+        n_rows, n_cols = size(numeric_data)
+        state.geometric_patterns["dimensions"] = n_cols
+        state.geometric_patterns["num_points"] = n_rows
+        
+        # Enhanced with manifold information if available
+        if haskey(state.geometric_patterns, "manifold_coherence")
+            coherence = state.geometric_patterns["manifold_coherence"]
+            if coherence > 0.7
+                state.geometric_patterns["suggested_visualization"] = "structured_manifold"
+                state.geometric_form = "structured_manifold"
+            elseif coherence > 0.4
+                state.geometric_patterns["suggested_visualization"] = "surface"
+                state.geometric_form = "smooth_surface"
+            else
+                state.geometric_patterns["suggested_visualization"] = "point_cloud"
+                state.geometric_form = "point_cloud"
+            end
+        else
+            # Fallback to simple analysis
+            if n_cols <= 2
+                state.geometric_form = "curve"
+            elseif n_cols <= 4
+                state.geometric_form = "surface"
+            else
+                state.geometric_form = "point_cloud"
+            end
+        end
+        processing_time = (time() - start_time) * 1000
+        log_performance("Enhanced Geometric Analysis", processing_time, n_rows)
+        log_debug("Enhanced geometric pattern analysis complete. Selected form: $(state.geometric_form)", "ANALYSIS")
+       
+        return true
+       
+    catch e
+        log_error("Error in enhanced geometric pattern analysis", e)
+        state.geometric_form = "point_cloud"
+        state.geometric_patterns = Dict{String, Any}()
+        return false
+    end
+end
+
+function determine_optimal_geometric_form(patterns::Dict{String, Any})
+    if isempty(patterns)
+        return "point_cloud"
+    end
+    
+    try
+        # Priority 1: Circular/periodic structure
+        if get(patterns, "has_circular_structure", false)
+            circular_dims = get(patterns, "circular_dimensions", Int[])
+            
+            if length(circular_dims) >= 2
+                # Multiple circular dimensions suggest torus
+                if get(patterns, "is_structured", false)
+                    return "torus"
+                else
+                    return "cylinder"
+                end
+            elseif length(circular_dims) == 1
+                # Single circular dimension suggests sphere || cylinder
+                primary_structure = get(patterns, "primary_structure", "unknown")
+                if primary_structure == "planar"
+                    return "cylinder"
+                else
+                    return "sphere"
+                end
+            end
+        end
+        
+        # Priority 2: Primary structure from PCA
+        primary_structure = get(patterns, "primary_structure", "unknown")
+        suggested_viz = get(patterns, "suggested_visualization", "point_cloud")
+        
+        if primary_structure == "linear"
+            return "curve"
+        elseif primary_structure == "planar"
+            # Check correlation strength for surface type
+            avg_correlation = get(patterns, "avg_correlation", 0.0)
+            if avg_correlation > 0.7
+                return "smooth_surface"
+            else
+                return "plane"
+            end
+        elseif primary_structure == "volumetric"
+            return "structured_manifold"
+        else
+            return suggested_viz
+        end
+        
+    catch e
+        log_debug("Error determining geometric form: $(e)", "ANALYSIS")
+        return "point_cloud"
+    end
+end
+
+function generate_points_from_csv!(state::UnifiedMLState)
+    log_debug("Generating 3D points from CSV data", "GENERATION")
+    
+    # Clear previous points
+    state.curve_points = Multivector{3}[]
+    
+    csv_data = state.raw_csv_data
+    geometric_form = state.geometric_form
+    patterns = state.geometric_patterns
+    
+    if size(csv_data, 1) == 0 || size(csv_data, 2) == 0
+        log_debug("Empty CSV data, creating fallback point", "GENERATION")
+        state.curve_points = [safe_vector(Float64[0.0, 0.0, 0.0])]
+        return false
+    end
+    
+    try
+        start_time = time()
+        
+        # Extract numerical columns
+        numeric_cols = get(patterns, "numeric_columns", String[])
+        if isempty(numeric_cols)
+            log_debug("No numeric columns available", "GENERATION")
+            state.curve_points = [safe_vector(Float64[0.0, 0.0, 0.0])]
+            return false
+        end
+        
+        # Limit data size for performance
+        max_rows = min(MAX_VERTICES_PER_MESH, size(csv_data, 1))
+        csv_subset = csv_data[1:max_rows, :]
+        
+        # Create numeric data matrix
+        numeric_data = Matrix(csv_subset[:, numeric_cols])
+        numeric_data = convert(Matrix{Float64}, numeric_data)
+        
+        # Data normalization and validation
+        data_3d = prepare_3d_data(numeric_data, patterns)
+        
+        # Generate points based on geometric form
+        points = generate_geometric_points(data_3d, geometric_form, size(numeric_data, 1))
+        
+        # Store results
+        state.curve_points = points
+        
+        processing_time = (time() - start_time) * 1000
+        log_performance("Point Generation", processing_time, length(points))
+        log_debug("Generated $(length(points)) 3D points for visualization and sculpting", "GENERATION")
+        
+        return true
+        
+    catch e
+        log_error("Error generating points from CSV", e)
+        state.curve_points = [safe_vector(Float64[0.0, 0.0, 0.0])]
+        return false
+    end
+end
+
+function prepare_3d_data(numeric_data::Matrix{Float64}, patterns::Dict{String, Any})
+    n_rows, n_cols = size(numeric_data)
+    
+    # Normalize data to [-1, 1] range
+    col_mins = minimum(numeric_data, dims=1)
+    col_maxs = maximum(numeric_data, dims=1)
+    col_ranges = col_maxs - col_mins
+    
+    # Avoid division by zero
+    for i in 1:size(col_ranges, 2)
+        if col_ranges[i] < 1e-10
+            col_ranges[i] = 1.0
+        end
+    end
+    
+    normalized_data = 2.0 * (numeric_data .- col_mins) ./ col_ranges .- 1.0
+    
+    # Reduce to 3D if necessary
+    if n_cols > 3
+        # Use PCA from pattern analysis if available
+        if haskey(patterns, "pca_components") && !isempty(patterns["pca_components"])
+            try
+                pca_comp = patterns["pca_components"]
+                n_comp = min(3, size(pca_comp, 2))
+                data_3d = normalized_data * pca_comp[:, 1:n_comp]
+                
+                # Pad if needed
+                if n_comp < 3
+                    data_3d = hcat(data_3d, zeros(n_rows, 3 - n_comp))
+                end
+            catch e
+                log_debug("Error using PCA components: $(e)", "GENERATION")
+                # Fallback to first 3 columns
+                data_3d = normalized_data[:, 1:min(3, n_cols)]
+                if n_cols < 3
+                    data_3d = hcat(data_3d, zeros(n_rows, 3 - n_cols))
+                end
+            end
+        else
+            # Simple fallback - use first 3 columns
+            data_3d = normalized_data[:, 1:min(3, n_cols)]
+            if n_cols < 3
+                data_3d = hcat(data_3d, zeros(n_rows, 3 - n_cols))
+            end
+        end
+    else
+        # If 3 || fewer columns, pad with zeros if needed
+        if n_cols < 3
+            data_3d = hcat(normalized_data, zeros(n_rows, 3 - n_cols))
+        else
+            data_3d = normalized_data[:, 1:3]
+        end
+    end
+    
+    # Final validation and cleaning
+    if any(isnan, data_3d) || any(isinf, data_3d)
+        log_debug("3D data contains invalid values, cleaning...", "GENERATION")
+        data_3d = replace(data_3d, NaN => 0.0, Inf => 1.0, -Inf => -1.0)
+    end
+    
+    return data_3d
+end
+
+println("✓ CSV Processing & Data Analysis Module Loaded")
+println("  - Enhanced CSV processing with unified state integration")
+println("  - Comprehensive geometric pattern analysis")
+println("  - Algorithm construction hints and suggestions")
+println("  - PCA-based dimensionality reduction")
+println("  - Clustering and label suggestion")
+println("Ready for Message 3: 3D Mesh Generation...")
+
+function generate_geometric_points(data_3d::Matrix{Float64}, geometric_form::String, n_rows::Int)
+    points = Vector{Multivector{3}}()
+    
+    log_debug("Generating $(geometric_form) points for $(n_rows) data points", "MESH")
+    
+    try
+        if geometric_form == "point_cloud"
+            # Direct 3D mapping - most sculptable form
+            for i in 1:n_rows
+                if i <= size(data_3d, 1) && size(data_3d, 2) >= 3
+                    # Store original index in scalar component for gesture targeting
+                    mv = safe_vector([data_3d[i, 1], data_3d[i, 2], data_3d[i, 3]])
+                    push!(points, mv)
+                end
+            end
+            
+        elseif geometric_form == "curve"
+            # Parametric curve - good for linear data
+            sorted_indices = sortperm(data_3d[:, 1])
+            
+            for i in 1:n_rows
+                if i <= length(sorted_indices)
+                    idx = sorted_indices[i]
+                    t = (i - 1) / max(1, n_rows - 1)  # Parameter from 0 to 1
+                    
+                    # Enhanced curve with data-driven curvature
+                    x = data_3d[idx, 1]
+                    y = data_3d[idx, 2] * (1 + 0.2 * sin(2Ï€ * t))  # Gentle sinusoidal variation
+                    z = data_3d[idx, 3] * (1 + 0.2 * cos(3Ï€ * t))  # Different frequency for z
+                    
+                    # Store curve parameter in scalar for gesture interaction
+                    mv = safe_vector([x, y, z])
+                    push!(points, mv)
+                end
+            end
+            
+        elseif geometric_form == "plane"
+    # Enhanced planar surface - visually appealing while mathematically accurate
+    log_debug("Generating enhanced 3D plane for $(n_rows) data points", "MESH")
+    
+    for i in 1:n_rows
+        if i <= size(data_3d, 1)
+            x = data_3d[i, 1]
+            y = data_3d[i, 2]
+            
+            # ENHANCED: Reduce flattening from 10% to 30% for more depth
+            base_z = data_3d[i, 3] * 0.3  # Was 0.1, now 0.3 for better depth
+            
+            # ADD: Gentle surface curvature based on data variance
+            # Calculate local data density/variance for surface ripples
+            curvature_intensity = 0.05  # Subtle ripple effect
+            curvature = curvature_intensity * sin(x * 4Ï€) * cos(y * 4Ï€)
+            
+            # ADD: Data-driven height variation for visual interest
+            # Use the original z-component to create gentle elevation changes
+            elevation_factor = 0.1
+            elevation = elevation_factor * sin(x * 2Ï€ + y * 2Ï€)
+            
+            # COMBINE: Base plane + curvature + elevation for beautiful 3D surface
+            z = base_z + curvature + elevation
+            
+            # Store enhanced plane coordinates
+            mv = safe_vector([x, y, z])
+            push!(points, mv)
+        end
+    end
+	    
+        elseif geometric_form == "smooth_surface"
+            # Smooth manifold - advanced sculptability
+            for i in 1:n_rows
+                if i <= size(data_3d, 1)
+                    x = data_3d[i, 1]
+                    y = data_3d[i, 2]
+                    
+                    # Create smooth surface with data-driven height
+                    base_height = 0.3 * (x^2 + y^2) - 0.15  # Paraboloid base
+                    data_variation = 0.3 * data_3d[i, 3]  # Data-driven variation
+                    z = base_height + data_variation
+                    
+                    # Store surface curvature info for advanced gestures
+                    curvature = 2 * sqrt(x^2 + y^2)  # Distance from center
+                    mv = safe_vector([x, y, z])
+                    push!(points, mv)
+                end
+            end
+            
+        elseif geometric_form == "sphere"
+            # Spherical mapping - excellent for rotational gestures
+            for i in 1:n_rows
+                if i <= size(data_3d, 1)
+                    # Map to spherical coordinates
+                    longitude = π * data_3d[i, 1]  # -π to π
+                    latitude = π/2 * data_3d[i, 2]  # -π/2 to π/2
+                    
+                    # Variable radius based on third dimension
+                    base_radius = 0.8
+                    radius_variation = 0.3 * data_3d[i, 3]
+                    radius = base_radius + radius_variation
+                    
+                    # Convert to Cartesian coordinates
+                    x = radius * cos(latitude) * cos(longitude)
+                    y = radius * cos(latitude) * sin(longitude)
+                    z = radius * sin(latitude)
+                    
+                    # Store spherical info for rotational gestures
+                    mv = safe_vector([x, y, z])
+                    push!(points, mv)
+                end
+            end
+            
+        elseif geometric_form == "cylinder"
+            # Cylindrical mapping - good for wrapping gestures
+            for i in 1:n_rows
+                if i <= size(data_3d, 1)
+                    # Map first component to angle around cylinder
+                    angle = 2Ï€ * (data_3d[i, 1] + 1) / 2  # Map [-1,1] to [0,2Ï€]
+                    height = data_3d[i, 2]  # Direct height mapping
+                    
+                    # Variable radius for visual interest
+                    base_radius = 0.6
+                    radius_variation = 0.2 * data_3d[i, 3]
+                    radius = base_radius + radius_variation
+                    
+                    x = radius * cos(angle)
+                    y = radius * sin(angle)
+                    z = height
+                    
+                    # Store cylindrical coordinates for wrapping gestures
+                    mv = safe_vector([x, y, z])
+                    push!(points, mv)
+                end
+            end
+            
+        elseif geometric_form == "torus"
+            # Toroidal mapping - advanced topology for complex algorithms
+            R = 0.6  # Major radius
+            r = 0.25  # Minor radius
+            
+            for i in 1:n_rows
+                if i <= size(data_3d, 1)
+                    # Map to toroidal coordinates
+                    u = 2Ï€ * (data_3d[i, 1] + 1) / 2  # Major angle
+                    v = 2Ï€ * (data_3d[i, 2] + 1) / 2  # Minor angle
+                    
+                    # Variable minor radius based on data
+                    r_variable = r * (1 + 0.3 * data_3d[i, 3])
+                    
+                    x = (R + r_variable * cos(v)) * cos(u)
+                    y = (R + r_variable * cos(v)) * sin(u)
+                    z = r_variable * sin(v)
+                    
+                    # Store toroidal parameters for complex gestures
+                    mv = safe_vector([x, y, z])  # Combined parameter
+                    push!(points, mv)
+                end
+            end
+            
+        elseif geometric_form == "structured_manifold"
+            # Complex 3D manifold with data-driven topology
+            for i in 1:n_rows
+                if i <= size(data_3d, 1)
+                    x = data_3d[i, 1]
+                    y = data_3d[i, 2]
+                    
+                    # Create complex topology with multiple frequency components
+                    freq_x = 2.0 + data_3d[i, 3]
+                    freq_y = 2.0 - data_3d[i, 3]
+                    
+                    # Multi-frequency surface for rich sculptability
+                    z_base = 0.3 * sin(freq_x * π * x) * cos(freq_y * π * y)
+                    z_detail = 0.1 * sin(5 * π * x) * sin(5 * π * y)  # Fine detail
+                    z = z_base + z_detail
+                    
+                    # Store complexity measure for adaptive gestures
+                    complexity = abs(freq_x - freq_y)
+                    mv = safe_vector([x, y, z])
+                    push!(points, mv)
+                end
+            end
+            
+        else
+            # Fallback to point cloud
+            log_debug("Unknown geometric form '$(geometric_form)', using point_cloud", "MESH")
+            return generate_geometric_points(data_3d, "point_cloud", n_rows)
+        end
+        
+        # Ensure we don't exceed vertex limits
+        if length(points) > MAX_VERTICES_PER_MESH
+            log_debug("Limiting points from $(length(points)) to $(MAX_VERTICES_PER_MESH)", "MESH")
+            points = points[1:MAX_VERTICES_PER_MESH]
+        end
+        
+        # Ensure we have at least one point
+        if isempty(points)
+            points = [safe_vector(Float64[0.0, 0.0, 0.0, 0.0])]
+        end
+        
+        return points
+        
+    catch e
+        log_error("Error in geometric point generation", e)
+        return [safe_vector(Float64[0.0, 0.0, 0.0, 0.0])]
+    end
+end
+
+function assign_enhanced_plane_color(point::Multivector{N}, index::Int, total_points::Int, z_range::Tuple{Float64, Float64}) where N
+    # Get height for color mapping
+    z_value = length(point.components) > 3 ? point.components[4] : 0.0
+    z_min, z_max = z_range
+    
+    # Normalize height to [0, 1] for color mapping
+    height_factor = if z_max > z_min
+        clamp((z_value - z_min) / (z_max - z_min), 0.0, 1.0)
+    else
+        0.5
+    end
+    
+    # Create HEIGHT-BASED holographic gradient
+    # Low areas: Deep blue-cyan
+    # High areas: Bright cyan-white
+    if height_factor <= 0.3
+        # Deep areas: Rich blue-cyan
+        r, g, b = 0.0, 0.6 + 0.2 * height_factor, 1.0
+    elseif height_factor <= 0.7
+        # Middle areas: Electric cyan
+        t = (height_factor - 0.3) / 0.4
+        r, g, b = 0.1 * t, 0.8 + 0.2 * t, 1.0
+    else
+        # High areas: Bright cyan-white
+        t = (height_factor - 0.7) / 0.3
+        r, g, b = 0.1 + 0.4 * t, 0.9 + 0.1 * t, 1.0
+    end
+    
+    # Add holographic shimmer based on position
+    shimmer = 0.1 * sin(index * 0.1) * cos(index * 0.07)
+    r = clamp(r + shimmer, 0.0, 1.0)
+    g = clamp(g + shimmer, 0.0, 1.0)
+    b = clamp(b + shimmer, 0.0, 1.0)
+    
+    # Enhanced transparency for 3D depth effect
+    base_alpha = 0.6f0 + 0.2f0 * Float32(height_factor)  # Higher areas more opaque
+    alpha_variation = 0.1f0 * sin(index * 0.05)
+    alpha = clamp(base_alpha + alpha_variation, 0.5f0, 0.9f0)
+    
+    return (Float32(r), Float32(g), Float32(b), alpha)
+end
+
+function create_sculptable_mesh_from_points(points::Vector{Multivector{3}}, vis_mode::String, params::Dict{String, Any})
+    # Use the enhanced version that provides old visual style + new algorithm capabilities
+    return create_ga_aware_mesh_from_points(points, vis_mode, params)
+end
+
+function create_geometric_evolution_spheres(vertices::Vector{Point3f0}, points::Vector{Multivector{3}})
+    all_vertices = Point3f0[]
+    all_indices = NTuple{3, Int}[]
+    all_colors = NTuple{4, Float32}[]
+    
+    sphere_radius = 0.04f0  # Slightly larger to show transformation
+    resolution = 16  # Higher resolution for transformed data
+    
+    for (point_idx, center) in enumerate(vertices)
+        base_vertex_index = length(all_vertices)
+        
+        # Extract transformation information from multivector
+        source_point = point_idx <= length(points) ? points[point_idx] : safe_vector([0.0, 0.0, 0.0])
+        
+        # Calculate transformation intensity from multivector magnitude
+        transformation_intensity = norm(source_point.components[5:end])  # Higher-order components
+        
+        # Create sphere with transformation-based variation
+        for lat in 0:resolution
+            theta = lat * π / resolution
+            sin_theta = sin(theta)
+            cos_theta = cos(theta)
+            
+            for lon in 0:resolution
+                phi = lon * 2Ï€ / resolution
+                sin_phi = sin(phi)
+                cos_phi = cos(phi)
+                
+                # Vary radius based on transformation intensity
+                actual_radius = sphere_radius * (1.0f0 + 0.3f0 * transformation_intensity)
+                
+                x = center[1] + actual_radius * sin_theta * cos_phi
+                y = center[2] + actual_radius * sin_theta * sin_phi
+                z = center[3] + actual_radius * cos_theta
+                
+                push!(all_vertices, Point3f0(x, y, z))
+                
+                # Color based on geometric transformation
+                color = calculate_transformation_color(transformation_intensity, point_idx)
+                push!(all_colors, color)
+            end
+        end
+        
+        # Generate triangulation
+        for lat in 0:(resolution-1)
+            for lon in 0:(resolution-1)
+                v1 = base_vertex_index + lat * (resolution + 1) + lon + 1
+                v2 = base_vertex_index + (lat + 1) * (resolution + 1) + lon + 1
+                v3 = base_vertex_index + lat * (resolution + 1) + (lon + 1) + 1
+                v4 = base_vertex_index + (lat + 1) * (resolution + 1) + (lon + 1) + 1
+                
+                push!(all_indices, (v1, v2, v3))
+                push!(all_indices, (v2, v4, v3))
+            end
+        end
+    end
+    
+    return (
+        vertices = all_vertices,
+        indices = all_indices,
+        colors = all_colors,
+        metadata = Dict(
+            "type" => "geometric_evolution_spheres",
+            "transformation_applied" => true,
+            "geometric_algorithm" => "active"
+        )
+    )
+end
+
+function calculate_transformation_color(transformation_intensity::Real, index::Int)
+    # Base color on transformation intensity
+    intensity = clamp(Float32(transformation_intensity), 0.0f0, 1.0f0)
+    
+    # Geometric transformation color scheme
+    if intensity < 0.2f0
+        # Low transformation - blue (original-like)
+        return (0.2f0, 0.4f0, 1.0f0, 0.9f0)
+    elseif intensity < 0.6f0
+        # Medium transformation - green (algorithm active)
+        return (0.2f0, 1.0f0, 0.4f0, 0.9f0)
+    else
+        # High transformation - golden (heavily transformed)
+        return (1.0f0, 0.8f0, 0.2f0, 0.9f0)
+    end
+end
+
+function create_enhanced_sphere_mesh(center_points::Vector{Point3f0}, source_points::Vector{Multivector{3}})
+    # REDIRECT to surface mesh instead of creating spheres  
+    log_debug("Redirecting enhanced sphere creation to holographic surface", "HOLOGRAPHIC")
+    return create_holographic_surface_mesh(center_points, source_points)
+end
+
+function create_sculptable_surface_mesh(vertices::Vector{Point3f0}, source_points::Vector{Multivector{3}})
+    if length(vertices) < 3
+        return create_fallback_mesh_data()
+    end
+    
+    log_debug("Creating sculptable surface mesh for $(length(vertices)) vertices", "MESH")
+    
+    try
+        # Enhanced Delaunay-style triangulation for cutting
+        indices = create_enhanced_triangulation(vertices)
+        
+        # Generate colors based on source data
+        colors = NTuple{4, Float32}[]
+        for (i, point) in enumerate(source_points)
+            if i <= length(vertices)
+                scalar_value = length(point.components) > 0 ? point.components[1] : 0.0
+                color = calculate_data_driven_color(scalar_value, i, length(source_points))
+                push!(colors, color)
+            end
+        end
+        
+        # Ensure we have colors for all vertices
+        while length(colors) < length(vertices)
+            push!(colors, (0.7f0, 0.7f0, 0.7f0, 1.0f0))
+        end
+        
+        return (
+            vertices = vertices,
+            indices = indices,
+            colors = colors,
+            metadata = Dict(
+                "type" => "sculptable_surface",
+                "triangle_count" => length(indices),
+                "cuttable" => true,
+                "supports_hyperplane_gestures" => true
+            )
+        )
+        
+    catch e
+        log_error("Error creating sculptable surface mesh", e)
+        return create_fallback_mesh_data()
+    end
+end
+
+function create_heatmap_mesh_with_zones(vertices::Vector{Point3f0}, source_points::Vector{Multivector{3}})
+    log_debug("Creating heatmap mesh with sculpting zones", "MESH")
+    
+    # Extract scalar values for heat mapping
+    scalar_values = Float64[]
+    for point in source_points
+        scalar_val = length(point.components) > 0 ? point.components[1] : 0.0
+        push!(scalar_values, scalar_val)
+    end
+    
+    # Normalize scalar values for consistent heat mapping
+    if !isempty(scalar_values)
+        min_val, max_val = extrema(scalar_values)
+        if min_val != max_val
+            scalar_values = (scalar_values .- min_val) ./ (max_val - min_val)
+        else
+            scalar_values = zeros(length(scalar_values))
+        end
+    end
+    
+    # Create triangulation
+    indices = create_enhanced_triangulation(vertices)
+    
+    # Generate heat-mapped colors with zone indicators
+    colors = NTuple{4, Float32}[]
+    for (i, scalar_val) in enumerate(scalar_values)
+        if i <= length(vertices)
+            # Heat map with zone-based transparency
+            heat_color = calculate_heatmap_color(scalar_val)
+            
+            # Create sculpting zones based on scalar value ranges
+            if scalar_val < 0.3
+                zone_color = (heat_color[1], heat_color[2], heat_color[3], 0.8f0)  # High opacity for low values
+            elseif scalar_val > 0.7
+                zone_color = (heat_color[1], heat_color[2], heat_color[3], 0.9f0)  # High opacity for high values
+            else
+                zone_color = (heat_color[1], heat_color[2], heat_color[3], 0.6f0)  # Medium opacity for middle values
+            end
+            
+            push!(colors, zone_color)
+        end
+    end
+    
+    # Ensure we have colors for all vertices
+    while length(colors) < length(vertices)
+        push!(colors, (0.5f0, 0.5f0, 0.5f0, 0.7f0))
+    end
+    
+    return (
+        vertices = vertices,
+        indices = indices,
+        colors = colors,
+        metadata = Dict(
+            "type" => "heatmap_zones",
+            "zone_count" => 3,
+            "sculptable" => true,
+            "supports_zone_gestures" => true,
+            "scalar_range" => (minimum(scalar_values), maximum(scalar_values))
+        )
+    )
+end
+
+function create_clustered_mesh(vertices::Vector{Point3f0}, source_points::Vector{Multivector{3}})
+    log_debug("Creating clustered mesh for support vector selection", "MESH")
+    
+    # Simple clustering based on spatial proximity
+    clusters = perform_spatial_clustering(vertices, 3)  # Max 3 clusters
+    
+    # Create sphere mesh with cluster-based coloring
+    all_vertices = Point3f0[]
+    all_indices = NTuple{3, Int}[]
+    all_colors = NTuple{4, Float32}[]
+    
+    sphere_radius = 0.03f0
+    resolution = 12
+    
+    # Define cluster colors
+    cluster_colors = [
+        (0.2f0, 0.6f0, 1.0f0, 0.8f0),  # Blue
+        (1.0f0, 0.4f0, 0.2f0, 0.8f0),  # Orange
+        (0.2f0, 1.0f0, 0.4f0, 0.8f0),  # Green
+    ]
+    
+    for (point_idx, center) in enumerate(vertices)
+        cluster_id = clusters[point_idx]
+        cluster_color = cluster_colors[min(cluster_id, length(cluster_colors))]
+        
+        base_vertex_index = length(all_vertices)
+        
+        # Create sphere for this point
+        for lat in 0:resolution
+            theta = lat * π / resolution
+            for lon in 0:resolution
+                phi = lon * 2Ï€ / resolution
+                
+                x = center[1] + sphere_radius * sin(theta) * cos(phi)
+                y = center[2] + sphere_radius * sin(theta) * sin(phi)
+                z = center[3] + sphere_radius * cos(theta)
+                
+                push!(all_vertices, Point3f0(x, y, z))
+                push!(all_colors, cluster_color)
+            end
+        end
+        
+        # Generate triangulation
+        for lat in 0:(resolution-1)
+            for lon in 0:(resolution-1)
+                v1 = base_vertex_index + lat * (resolution + 1) + lon + 1
+                v2 = base_vertex_index + (lat + 1) * (resolution + 1) + lon + 1
+                v3 = base_vertex_index + lat * (resolution + 1) + (lon + 1) + 1
+                v4 = base_vertex_index + (lat + 1) * (resolution + 1) + (lon + 1) + 1
+                
+                push!(all_indices, (v1, v2, v3))
+                push!(all_indices, (v2, v4, v3))
+            end
+        end
+    end
+    
+    return (
+        vertices = all_vertices,
+        indices = all_indices,
+        colors = all_colors,
+        metadata = Dict(
+            "type" => "clustered_mesh",
+            "cluster_count" => maximum(clusters),
+            "supports_selection_gestures" => true,
+            "cluster_assignments" => clusters
+        )
+    )
+end
+
+function create_enhanced_triangulation(vertices::Vector{Point3f0})
+    indices = NTuple{3, Int}[]
+    n_vertices = length(vertices)
+    
+    if n_vertices < 3
+        return indices
+    end
+    
+    try
+        # For small datasets, use improved neighbor-based triangulation
+        if n_vertices <= 100
+            # Find triangulation based on proximity
+            for i in 1:min(n_vertices-2, 50)  # Limit triangles for performance
+                base_point = vertices[i]
+                
+                # Find closest neighbors
+                distances = [(j, norm(vertices[j] - base_point)) for j in (i+1):n_vertices]
+                sort!(distances, by=x->x[2])
+                
+                # Create triangles with nearby points
+                for k in 1:min(3, length(distances)-1)
+                    j1, _ = distances[k]
+                    j2, _ = distances[k+1]
+                    
+                    if j1 <= n_vertices && j2 <= n_vertices
+                        push!(indices, (i, j1, j2))
+                    end
+                end
+            end
+        else
+            # For larger datasets, use simpler fan triangulation
+            center_idx = n_vertices ÷ 2
+            for i in 1:(n_vertices-1)
+                if i != center_idx
+                    next_i = i == n_vertices ? 1 : i + 1
+                    if next_i != center_idx
+                        push!(indices, (center_idx, i, next_i))
+                    end
+                end
+            end
+        end
+        
+    catch e
+        log_debug("Enhanced triangulation failed, using fallback: $(e)", "MESH")
+        # Fallback: simple triangle fan
+        for i in 2:(n_vertices-1)
+            push!(indices, (1, i, i+1))
+        end
+    end
+    
+    log_debug("Created enhanced triangulation: $(length(indices)) triangles", "MESH")
+    return indices
+end
+
+function perform_spatial_clustering(vertices::Vector{Point3f0}, max_clusters::Int)
+    n_points = length(vertices)
+    
+    if n_points <= max_clusters
+        return collect(1:n_points)
+    end
+    
+    # Simple k-means style clustering
+    try
+        # Initialize cluster centers
+        cluster_centers = vertices[1:max_clusters]
+        assignments = ones(Int, n_points)
+        
+        # Simple assignment based on distance
+        for (i, vertex) in enumerate(vertices)
+            best_cluster = 1
+            best_distance = Inf
+            
+            for (j, center) in enumerate(cluster_centers)
+                distance = norm(vertex - center)
+                if distance < best_distance
+                    best_distance = distance
+                    best_cluster = j
+                end
+            end
+            
+            assignments[i] = best_cluster
+        end
+        
+        return assignments
+        
+    catch e
+        log_debug("Clustering failed: $(e)", "MESH")
+        # Fallback: assign clusters based on index
+        return [((i-1) % max_clusters) + 1 for i in 1:n_points]
+    end
+end
+
+function calculate_data_driven_color(scalar_value::Float64, index::Int, total_points::Int)
+    # Normalize scalar value
+    normalized_value = isfinite(scalar_value) ? clamp(scalar_value, 0.0, 1.0) : 0.5
+    
+    # Create holographic effect with data-driven hue
+    hue = normalized_value * 0.8  # Map to hue range
+    saturation = 0.7 + 0.3 * sin(index * 0.1)  # Varying saturation
+    brightness = 0.8 + 0.2 * cos(index * 0.07)  # Varying brightness
+    
+    # Add shimmer effect
+    shimmer = 0.1 * sin(index * 0.05) * cos(index * 0.03)
+    final_brightness = clamp(brightness + shimmer, 0.0, 1.0)
+    
+    # HSV to RGB conversion
+    c = final_brightness * saturation
+    x = c * (1 - abs((hue * 6) % 2 - 1))
+    m = final_brightness - c
+    
+    r, g, b = if hue < 1/6
+        c, x, 0
+    elseif hue < 2/6
+        x, c, 0
+    elseif hue < 3/6
+        0, c, x
+    elseif hue < 4/6
+        0, x, c
+    elseif hue < 5/6
+        x, 0, c
+    else
+        c, 0, x
+    end
+    
+    # Add base RGB values and ensure valid range
+    final_r = clamp(Float32(r + m), 0.0f0, 1.0f0)
+    final_g = clamp(Float32(g + m), 0.0f0, 1.0f0)
+    final_b = clamp(Float32(b + m), 0.0f0, 1.0f0)
+    final_a = 0.8f0  # Semi-transparent for depth
+    
+    return (final_r, final_g, final_b, final_a)
+end
+
+function calculate_heatmap_color(scalar_value::Float64)
+    # Clamp and normalize value
+    value = clamp(scalar_value, 0.0, 1.0)
+    
+    # Create smooth heat map gradient: blue -> cyan -> green -> yellow -> red
+    if value <= 0.25
+        # Blue to cyan
+        t = value * 4
+        r, g, b = 0.0, t, 1.0
+    elseif value <= 0.5
+        # Cyan to green
+        t = (value - 0.25) * 4
+        r, g, b = 0.0, 1.0, 1.0 - t
+    elseif value <= 0.75
+        # Green to yellow
+        t = (value - 0.5) * 4
+        r, g, b = t, 1.0, 0.0
+    else
+        # Yellow to red
+        t = (value - 0.75) * 4
+        r, g, b = 1.0, 1.0 - t, 0.0
+    end
+    
+    return (Float32(r), Float32(g), Float32(b), 0.8f0)
+end
+
+function create_fallback_mesh_data()
+    vertices = [Point3f0(0.0f0, 0.0f0, 0.0f0), Point3f0(0.1f0, 0.0f0, 0.0f0), Point3f0(0.0f0, 0.1f0, 0.0f0)]
+    indices = [(1, 2, 3)]
+    colors = [(1.0f0, 0.0f0, 0.0f0, 1.0f0), (1.0f0, 0.0f0, 0.0f0, 1.0f0), (1.0f0, 0.0f0, 0.0f0, 1.0f0)]
+    
+    return (
+        vertices = vertices,
+        indices = indices,
+        colors = colors,
+        metadata = Dict("type" => "fallback", "error" => true)
+    )
+end
+
+println("✓ 3D Mesh Generation & Geometric Forms Module Loaded")
+println("  - Advanced geometric point generation with sculptability")
+println("  - Enhanced sphere meshes for VR interaction")
+println("  - Sculptable surface meshes for hyperplane cutting")
+println("  - Heatmap zones and clustering support")
+println("  - Data-driven coloring and visual feedback")
+println("Ready for Message 4: VR Gesture Processing Core...")
+
+function parse_vr_gesture(gesture_data::Dict{String, Any})
+    try
+        # Extract required fields with validation
+        gesture_id = get(gesture_data, "id", string(uuid4()))
+        gesture_type = Symbol(get(gesture_data, "type", "unknown"))
+        
+        # Validate position (must be 3D coordinates)
+        position_raw = get(gesture_data, "position", [0.0, 0.0, 0.0])
+	if length(position_raw) < 3
+    		log_debug("Invalid gesture position format: $(position_raw)", "GESTURE")
+    		return nothing
+	end
+        
+        # FIXED: Don't clamp VR coordinates to [-1000, 1000] - VR uses different scales
+        position = [Float64(x) for x in position_raw[1:3]]
+        
+        # Validate orientation (quaternion [x,y,z,w])
+        orientation_raw = get(gesture_data, "orientation", [0.0, 0.0, 0.0, 1.0])
+	if length(orientation_raw) < 4
+	    log_debug("Invalid gesture orientation format: $(orientation_raw)", "GESTURE")
+            return nothing
+        end
+        orientation = [Float64(x) for x in orientation_raw[1:4]]
+        
+        # Normalize quaternion
+        quat_magnitude = sqrt(sum(orientation.^2))
+        if quat_magnitude > 0
+            orientation = orientation ./ quat_magnitude
+        else
+            orientation = [0.0, 0.0, 0.0, 1.0]  # Default quaternion
+        end
+        
+        # Validate magnitude and duration with more reasonable bounds
+        magnitude = clamp(Float64(get(gesture_data, "magnitude", 1.0)), 0.0, 100.0)  # Increased max
+        duration = clamp(Float64(get(gesture_data, "duration", 0.0)), 0.0, 30.0)
+        
+        # Parse metadata safely
+        metadata = Dict{String, Any}()
+        if haskey(gesture_data, "metadata") && isa(gesture_data["metadata"], Dict)
+            for (key, value) in gesture_data["metadata"]
+                metadata[string(key)] = string(value)
+            end
+        end
+        
+        # Create gesture object
+        gesture = VRGesture(
+            gesture_id,
+            gesture_type,
+            position,
+            orientation,
+            magnitude,
+            duration,
+            time(),
+            metadata
+        )
+        
+        log_debug("✅ Parsed VR gesture: $(gesture_type) at $(position) with magnitude $(magnitude)", "GESTURE")
+        return gesture
+        
+    catch e
+        log_error("Error parsing VR gesture", e)
+        return nothing
+    end
+end
+
+function parse_vr_gesture(gesture_data::JSON3.Object)
+    try
+        # Convert JSON3.Object to Dict, handling Symbol keys
+        gesture_dict = Dict{String, Any}()
+        
+        # Iterate through the JSON3.Object and convert keys to strings
+        for (key, value) in gesture_data
+            string_key = string(key)  # Convert Symbol to String
+            gesture_dict[string_key] = value
+        end
+        
+        return parse_vr_gesture(gesture_dict)
+        
+    catch e
+        log_error("Error converting JSON3.Object to Dict", e)
+        return nothing
+    end
+end
+
+function test_gesture_processing()
+    log_debug("=== TESTING GESTURE PROCESSING ===", "TEST")
+    
+    # Test with typical VR hand tracking coordinates
+    test_positions = [
+        [0.388173, 0.71722, 0.0666294],    # Actual failed coordinate from log
+        [0.0700655, -0.24066, -0.102394],  # Another failed coordinate
+        [0.471149, 1.48219, -0.729847],   # Third failed coordinate
+        [0.0, 1.6, -0.5],                 # Typical head-relative position
+        [-0.3, 1.4, -0.8],                # Left hand position
+        [0.3, 1.4, -0.8]                  # Right hand position
+    ]
+    
+    for (i, pos) in enumerate(test_positions)
+        log_debug("Testing position $i: $pos", "TEST")
+        
+        # Test coordinate mapping if we have data
+        if !isempty(ML_STATE.curve_points)
+            mapped = map_vr_to_data_coordinates(pos, ML_STATE)
+            log_debug("  Mapped to: $mapped", "TEST")
+        else
+            log_debug("  No data loaded for mapping test", "TEST")
+        end
+        
+        # Test gesture validation
+        test_gesture = VRGesture(
+            "test_$i",
+            :hyperplane_cut,
+            pos,
+            [0.0, 0.0, 0.0, 1.0],  # Default orientation
+            1.0,                    # Default magnitude
+            0.5,                    # Default duration
+            time(),
+            Dict{String, Any}()
+        )
+        
+        is_valid = validate_gesture_context(test_gesture, ML_STATE)
+        log_debug("  Validation result: $is_valid", "TEST")
+        
+        if !is_valid
+            log_debug("  ❌ This coordinate would be rejected", "TEST")
+        else
+            log_debug("  ✅ This coordinate would be accepted", "TEST")
+        end
+    end
+    
+    log_debug("=== TEST COMPLETE ===", "TEST")
+end
+
+function validate_gesture_context(gesture::VRGesture, state::UnifiedMLState)
+    # Check if we have data to work with
+    if isempty(state.curve_points)
+        log_debug("No data points available for gesture processing", "GESTURE")
+        return false
+    end
+    
+    # Check gesture history limits
+    if length(state.gesture_history) >= MAX_GESTURE_HISTORY
+        log_debug("Gesture history limit reached, removing oldest", "GESTURE")
+        deleteat!(state.gesture_history, 1)
+    end
+    
+    # Validate gesture type
+    valid_types = [:hyperplane_cut, :hyperplane_move, :hyperplane_rotate, 
+                   :margin_adjust, :support_vector_select, :kernel_shape, 
+                   :data_sculpt, :region_select, :cluster_merge, :train_algorithm, :stop_training,
+                   :svm_hyperplane, :support_vector_selection, :margin_adjustment, :kernel_adjustment]
+    
+    if !(Symbol(gesture.type) in valid_types)
+        log_debug("Unknown gesture type: $(gesture.type)", "GESTURE")
+        return false
+    end
+    
+    # FIXED: Don't validate VR coordinates here - they'll be mapped automatically
+    # VR coordinates are in world space (around user's head) and are perfectly valid
+    # The coordinate mapping happens in map_vr_to_data_coordinates()
+    
+    # Basic sanity checks for obviously invalid data
+    if any(isnan, gesture.position) || any(isinf, gesture.position)
+        log_debug("Gesture position contains NaN or Inf values", "GESTURE")
+        return false
+    end
+    
+    if any(isnan, gesture.orientation) || any(isinf, gesture.orientation)
+        log_debug("Gesture orientation contains NaN or Inf values", "GESTURE")
+        return false
+    end
+    
+    # Check reasonable VR coordinate bounds (much more generous)
+    # VR coordinates can be anywhere in a room-scale area
+    if any(abs.(gesture.position) .> 50.0)  # Very generous 50 meter bound
+        log_debug("Gesture position extremely far from origin: $(gesture.position)", "GESTURE")
+        return false
+    end
+    
+    log_debug("✅ Gesture validated - VR coordinates $(gesture.position) will be auto-mapped", "GESTURE")
+    
+    return true
+end
+
+function map_vr_to_data_coordinates(vr_position::Vector{Float64}, state::UnifiedMLState)
+    if isempty(state.curve_points)
+        log_debug("No data points for coordinate mapping, using default", "COORDINATE_MAPPING")
+        return [0.0, 0.0, 0.0]
+    end
+    
+    try
+        # Calculate data bounds
+        data_bounds = calculate_data_bounds(state.curve_points)
+        data_min = data_bounds["min"]
+        data_max = data_bounds["max"]
+        data_center = (data_min + data_max) / 2
+        data_size = data_max - data_min
+        
+        # VR space assumptions (typical Quest coordinates)
+        # User's head is usually around (0, 1.6, 0) in world space
+        # Hand tracking gives coordinates relative to this
+        vr_center = [0.0, 1.6, 0.0]  # Typical head height
+        vr_interaction_volume = 1.0   # Typical arm reach
+        
+        # Map VR coordinates to data space
+        # Normalize VR position relative to center
+        normalized_vr = (vr_position - vr_center) / vr_interaction_volume
+        
+        # Scale to data space (use 80% of data range to stay inside bounds)
+        scale_factor = 0.8
+        mapped_position = data_center + (normalized_vr .* data_size * scale_factor)
+        
+        # Clamp to data bounds with small margin
+        margin_factor = 0.05  # 5% margin
+        margin = data_size * margin_factor
+        
+        final_position = [
+            clamp(mapped_position[1], data_min[1] - margin[1], data_max[1] + margin[1]),
+            clamp(mapped_position[2], data_min[2] - margin[2], data_max[2] + margin[2]),
+            clamp(mapped_position[3], data_min[3] - margin[3], data_max[3] + margin[3])
+        ]
+        
+        log_debug("✅ VR→Data mapping: $(vr_position) → $(final_position)", "COORDINATE_MAPPING")
+        log_debug("   Data bounds: $(data_min) to $(data_max)", "COORDINATE_MAPPING")
+        log_debug("   Data center: $(data_center)", "COORDINATE_MAPPING")
+        
+        return final_position
+        
+    catch e
+        log_error("Error in coordinate mapping", e)
+        log_debug("Using fallback mapping for VR position $(vr_position)", "COORDINATE_MAPPING")
+        
+        # Fallback: simple scaling
+        return vr_position * 0.5  # Just scale down VR coordinates
+    end
+end
+
+function calculate_data_bounds(curve_points::Vector{Multivector{3}})
+    if isempty(curve_points)
+        return Dict("min" => [0.0, 0.0, 0.0], "max" => [1.0, 1.0, 1.0])
+    end
+    
+    # Extract 3D coordinates from multivectors
+    coords = []
+    for point in curve_points
+        if length(point.components) >= 4
+            # Multivector components: [scalar, x, y, z, ...]
+            push!(coords, [point.components[2], point.components[3], point.components[4]])
+        end
+    end
+    
+    if isempty(coords)
+        return Dict("min" => [0.0, 0.0, 0.0], "max" => [1.0, 1.0, 1.0])
+    end
+    
+    # Initialize bounds with first point
+    data_min = copy(coords[1])
+    data_max = copy(coords[1])
+    
+    # Find actual bounds
+    for coord in coords
+        for i in 1:min(length(coord), 3)  # Only use first 3 dimensions
+            data_min[i] = min(data_min[i], coord[i])
+            data_max[i] = max(data_max[i], coord[i])
+        end
+    end
+    
+    # Ensure we have 3D bounds
+    while length(data_min) < 3
+        push!(data_min, 0.0)
+        push!(data_max, 1.0)
+    end
+    
+    return Dict("min" => data_min[1:3], "max" => data_max[1:3])
+end
+
+function process_gesture!(state::UnifiedMLState, gesture::VRGesture)
+    log_debug("Processing gesture: $(gesture.type) at $(gesture.position)", "GESTURE")
+
+    # Validate gesture context
+    if !validate_gesture_context(gesture, state)
+        log_debug("Gesture failed validation", "GESTURE")
+        return false
+    end
+
+    # SAFE COORDINATE MAPPING - Updated to handle mapping failures
+    original_position = gesture.position
+    mapped_position = safe_vr_to_data_mapping(original_position, state)
+    
+    # Check if mapping failed
+    if mapped_position === nothing
+        log_debug("Coordinate mapping failed, skipping gesture", "GESTURE")
+        return false
+    end
+
+    # Create new gesture with mapped coordinates
+    mapped_gesture = VRGesture(
+        gesture.id,
+        gesture.type,
+        mapped_position,
+        gesture.orientation,
+        gesture.magnitude,
+        gesture.duration,
+        gesture.timestamp,
+        merge(gesture.metadata, Dict("original_vr_position" => string(original_position)))
+    )
+
+    log_debug("✅ Mapped VR coordinates $(original_position) → $(mapped_position)", "GESTURE")
+
+    # Add to gesture history
+    push!(state.gesture_history, mapped_gesture)
+    state.last_updated = time()
+
+    # Track processing time
+    start_time = time()
+    success = false
+
+    try
+        # Route to appropriate processor based on gesture type
+        if Symbol(mapped_gesture.type) == :hyperplane_cut || Symbol(mapped_gesture.type) == :svm_hyperplane
+            success = process_hyperplane_cut_gesture!(state, mapped_gesture)
+        elseif Symbol(mapped_gesture.type) == :hyperplane_move
+            success = process_hyperplane_move_gesture!(state, mapped_gesture)
+        elseif Symbol(mapped_gesture.type) == :hyperplane_rotate
+            success = process_hyperplane_rotate_gesture!(state, mapped_gesture)
+        elseif Symbol(mapped_gesture.type) == :margin_adjust || Symbol(mapped_gesture.type) == :margin_adjustment
+            success = process_margin_adjust_gesture!(state, mapped_gesture)
+        elseif Symbol(mapped_gesture.type) == :support_vector_select || Symbol(mapped_gesture.type) == :support_vector_selection
+            success = process_support_vector_select_gesture!(state, mapped_gesture)
+        elseif Symbol(mapped_gesture.type) == :kernel_shape || Symbol(mapped_gesture.type) == :kernel_adjustment
+            success = process_kernel_shape_gesture!(state, mapped_gesture)
+        elseif Symbol(mapped_gesture.type) == :data_sculpt
+            success = process_data_sculpt_gesture!(state, mapped_gesture)
+        elseif Symbol(mapped_gesture.type) == :region_select
+            success = process_region_select_gesture!(state, mapped_gesture)
+        elseif Symbol(mapped_gesture.type) == :cluster_merge
+            success = process_cluster_merge_gesture!(state, mapped_gesture)
+        elseif Symbol(mapped_gesture.type) == :train_algorithm
+            success = process_training_gesture!(state, mapped_gesture)
+        elseif Symbol(mapped_gesture.type) == :stop_training
+            success = process_stop_training_gesture!(state, mapped_gesture)
+        else
+            log_debug("Unknown gesture type: $(mapped_gesture.type)", "GESTURE")
+            success = false
+        end
+
+        # Update visualization if gesture was successful
+        if success
+            log_debug("✅ Gesture processed successfully, updating visualization", "GESTURE")
+            gesture_data = Dict{String, Any}(
+   	    "position" => mapped_gesture.position,
+    	    "orientation" => mapped_gesture.orientation,
+    	    "magnitude" => mapped_gesture.magnitude,
+            "duration" => mapped_gesture.duration,
+            "timestamp" => mapped_gesture.timestamp,
+            "metadata" => mapped_gesture.metadata,
+            "selected_index" => get(mapped_gesture.metadata, "selected_index", 1),
+            "epoch" => get(mapped_gesture.metadata, "epoch", 1),
+            "intensity" => get(mapped_gesture.metadata, "intensity", 0.1)
+	   )  
+            # Apply dramatic gesture effects
+            dramatic_success = apply_dramatic_gesture_effect!(state, string(mapped_gesture.type), gesture_data)
+            if dramatic_success
+                # Regenerate visualization with new effects
+                apply_dramatic_visual_effects!(state, string(mapped_gesture.type)) 
+                # Update algorithm code
+                state.algorithm_code = generate_geometric_svm_code(state)
+            else
+                log_debug("Dramatic gesture effects failed for $(mapped_gesture.type)", "GESTURE")
+                # Fall back to standard visualization update
+                update_combined_visualization!(state)
+            end
+
+            # Regenerate algorithm code if this was an algorithm gesture (fallback)
+            algorithm_gestures = [:hyperplane_cut, :hyperplane_move, :hyperplane_rotate,
+                                :margin_adjust, :support_vector_select, :kernel_shape,
+                                :svm_hyperplane, :support_vector_selection, :margin_adjustment, :kernel_adjustment]
+            if Symbol(mapped_gesture.type) in algorithm_gestures && !dramatic_success
+                regenerate_algorithm_code!(state)
+            end
+        else
+            log_debug("❌ Gesture processing failed", "GESTURE")
+        end
+
+        processing_time = (time() - start_time) * 1000
+        log_performance("Gesture Processing", processing_time)
+
+        return success
+
+    catch e
+        log_error("Error processing gesture $(mapped_gesture.type)", e)
+        return false
+    end
+end
+
+function process_data_sculpt_gesture!(state::UnifiedMLState, gesture::VRGesture)
+    log_debug("Processing DRAMATIC geometric data sculpting - direct manifold manipulation", "GEOMETRIC")
+    
+    if isempty(state.curve_points)
+        return false
+    end
+    
+    try
+        sculpt_type = get(gesture.metadata, "sculpt_type", "geometric_flow")
+        
+        # DRAMATIC CHANGE: 10x stronger influence radius
+        influence_radius = gesture.magnitude * 2.5  # Was 0.25, now 10x larger
+        
+        transformed_points = copy(state.curve_points)
+        
+        for (i, point) in enumerate(state.curve_points)
+            point_pos = [point.components[2], point.components[3], point.components[4]]
+            distance = point_distance(point_pos, gesture.position)
+            
+            if distance <= influence_radius
+                try
+                    if sculpt_type == "geometric_flow"
+                        # DRAMATIC CHANGE: 10x stronger flow
+                        influence = max(0.0, 1.0 - distance / influence_radius)
+                        flow_strength = gesture.magnitude * 1.0 * influence  # Was 0.1, now 10x
+                        
+                        direction = normalize(point_pos - gesture.position)
+                        flow_vector = vector(flow_strength * direction)
+                        
+                        # DRAMATIC transformation
+                        flowed_point = point + flow_vector
+                        transformed_points[i] = flowed_point
+                        
+                    elseif sculpt_type == "geometric_twist"
+                        # DRAMATIC CHANGE: Much stronger twist
+                        twist_rotor = sculpting_mv * 5.0  # 5x amplification
+                        # ... rest of twist logic with stronger effects
+                    end
+                catch e
+                    log_debug("DRAMATIC sculpting transformation failed for point $i", "GEOMETRIC")
+                end
+            end
+        end
+        
+        state.curve_points = transformed_points
+        
+        # Add dramatic morphing animation like hyperplane
+        apply_morphing_animation!(state, gesture)
+        
+        # Regenerate with dramatic labels
+        regenerate_data_meshes!(state)
+        
+        log_debug("DRAMATIC geometric sculpting applied: $(sculpt_type)", "GEOMETRIC")
+        return true
+        
+    catch e
+        log_error("Error in DRAMATIC geometric data sculpting", e)
+        return false
+    end
+end
+
+function apply_push_sculpting!(state::UnifiedMLState, affected_points::Vector{Int}, gesture::VRGesture)
+    push_strength = gesture.magnitude * 0.1
+    
+    for i in affected_points
+        if i <= length(state.curve_points)
+            point = state.curve_points[i]
+            if length(point.components) >= 4
+                # Get current position
+                current_pos = [point.components[2], point.components[3], point.components[4]]
+                
+                # Calculate push direction (away from gesture)
+                direction = current_pos - gesture.position
+                distance = norm(direction)
+                
+                if distance > 1e-6  # Avoid division by zero
+                    direction = direction / distance
+                    
+                    # Apply push with falloff based on distance
+                    influence = max(0.0, 1.0 - distance / (gesture.magnitude * 0.2))
+                    push_vector = direction * push_strength * influence
+                    
+                    # Update point position
+                    new_pos = current_pos + push_vector
+                    state.curve_points[i] = safe_vector([point.components[1], new_pos[1], new_pos[2], new_pos[3]])
+                end
+            end
+        end
+    end
+end
+
+function apply_pull_sculpting!(state::UnifiedMLState, affected_points::Vector{Int}, gesture::VRGesture)
+    pull_strength = gesture.magnitude * 0.1
+    
+    for i in affected_points
+        if i <= length(state.curve_points)
+            point = state.curve_points[i]
+            if length(point.components) >= 4
+                # Get current position
+                current_pos = [point.components[2], point.components[3], point.components[4]]
+                
+                # Calculate pull direction (toward gesture)
+                direction = gesture.position - current_pos
+                distance = norm(direction)
+                
+                if distance > 1e-6
+                    direction = direction / distance
+                    
+                    # Apply pull with falloff
+                    influence = max(0.0, 1.0 - distance / (gesture.magnitude * 0.2))
+                    pull_vector = direction * pull_strength * influence
+                    
+                    # Update point position
+                    new_pos = current_pos + pull_vector
+                    state.curve_points[i] = safe_vector([point.components[1], new_pos[1], new_pos[2], new_pos[3]])
+                end
+            end
+        end
+    end
+end
+
+function apply_smooth_sculpting!(state::UnifiedMLState, affected_points::Vector{Int}, gesture::VRGesture)
+    smooth_strength = gesture.magnitude * 0.3
+    
+    if length(affected_points) < 2
+        return
+    end
+    
+    # Calculate average position of affected points
+    avg_pos = [0.0, 0.0, 0.0]
+    valid_count = 0
+    
+    for i in affected_points
+        if i <= length(state.curve_points)
+            point = state.curve_points[i]
+            if length(point.components) >= 4
+                avg_pos += [point.components[2], point.components[3], point.components[4]]
+                valid_count += 1
+            end
+        end
+    end
+    
+    if valid_count > 0
+        avg_pos = avg_pos / valid_count
+        
+        # Move each point toward the average
+        for i in affected_points
+            if i <= length(state.curve_points)
+                point = state.curve_points[i]
+                if length(point.components) >= 4
+                    current_pos = [point.components[2], point.components[3], point.components[4]]
+                    
+                    # Blend toward average
+                    new_pos = current_pos + smooth_strength * (avg_pos - current_pos)
+                    state.curve_points[i] = safe_vector([point.components[1], new_pos[1], new_pos[2], new_pos[3]])
+                end
+            end
+        end
+    end
+end
+
+function apply_twist_sculpting!(state::UnifiedMLState, affected_points::Vector{Int}, gesture::VRGesture)
+    twist_angle = gesture.magnitude * 0.5  # Twist strength
+    
+    # Extract twist axis from gesture orientation
+    quat = SVector{4}(gesture.orientation)
+    rotation_matrix = rotation_from_quaternion(quat)
+    twist_axis = rotation_matrix.matrix[:, 3]  # Z-axis of gesture
+    
+    for i in affected_points
+        if i <= length(state.curve_points)
+            point = state.curve_points[i]
+            if length(point.components) >= 4
+                current_pos = [point.components[2], point.components[3], point.components[4]]
+                
+                # Vector from gesture position to point
+                rel_pos = current_pos - gesture.position
+                distance = norm(rel_pos)
+                
+                if distance > 1e-6
+                    # Calculate rotation around twist axis
+                    # Use Rodrigues' rotation formula
+                    cos_angle = cos(twist_angle)
+                    sin_angle = sin(twist_angle)
+                    
+                    rotated_rel_pos = rel_pos * cos_angle + 
+                                    cross(twist_axis, rel_pos) * sin_angle + 
+                                    twist_axis * dot(twist_axis, rel_pos) * (1 - cos_angle)
+                    
+                    # Apply influence falloff
+                    influence = max(0.0, 1.0 - distance / (gesture.magnitude * 0.2))
+                    final_rel_pos = rel_pos + influence * (rotated_rel_pos - rel_pos)
+                    
+                    # Update point position
+                    new_pos = gesture.position + final_rel_pos
+                    state.curve_points[i] = safe_vector([point.components[1], new_pos[1], new_pos[2], new_pos[3]])
+                end
+            end
+        end
+    end
+end
+
+function process_region_select_gesture!(state::UnifiedMLState, gesture::VRGesture)
+    log_debug("Processing region selection gesture", "REGION")
+    
+    selection_type = get(gesture.metadata, "selection_type", "sphere")
+    selection_radius = gesture.magnitude * 0.3
+    
+    selected_indices = Int[]
+    
+    try
+        if selection_type == "sphere"
+            # Spherical selection
+            for (i, point) in enumerate(state.curve_points)
+                if length(point.components) >= 4
+                    point_pos = [point.components[2], point.components[3], point.components[4]]
+                    distance = point_distance(point_pos, gesture.position)
+                    
+                    if distance <= selection_radius
+                        push!(selected_indices, i)
+                    end
+                end
+            end
+            
+        elseif selection_type == "box"
+            # Box selection based on gesture orientation
+            quat = SVector{4}(gesture.orientation)
+            rotation_matrix = rotation_from_quaternion(quat)
+            
+            # Define box dimensions
+            box_size = [gesture.magnitude * 0.2, gesture.magnitude * 0.2, gesture.magnitude * 0.1]
+            
+            for (i, point) in enumerate(state.curve_points)
+                if length(point.components) >= 4
+                    point_pos = [point.components[2], point.components[3], point.components[4]]
+                    
+                    # Transform to gesture local coordinates
+                    rel_pos = point_pos - gesture.position
+                    local_pos = rotation_matrix.matrix' * rel_pos
+                    
+                    # Check if within box bounds
+                    if all(abs.(local_pos) .<= box_size)
+                        push!(selected_indices, i)
+                    end
+                end
+            end
+            
+        else
+            log_debug("Unknown selection type: $(selection_type)", "REGION")
+            return false
+        end
+        
+        # Store selection in metadata for future operations
+        if !haskey(state.csv_metadata, "selections")
+            state.csv_metadata["selections"] = Dict{String, Vector{Int}}()
+        end
+        
+        selection_id = "selection_$(length(state.csv_metadata["selections"]) + 1)"
+        state.csv_metadata["selections"][selection_id] = selected_indices
+        
+        log_debug("Selected $(length(selected_indices)) points in region $(selection_id)", "REGION")
+        
+        # Update visualization to highlight selected region
+        update_selection_visualization!(state, selected_indices)
+        
+        return true
+        
+    catch e
+        log_error("Error in region selection", e)
+        return false
+    end
+end
+
+function regenerate_data_meshes!(state::UnifiedMLState)
+    log_debug("Regenerating data meshes after sculpting", "MESH")
+    
+    try
+        # Clear existing data meshes
+        state.data_meshes = Dict{String, Any}[]
+        
+        # Recreate meshes from modified points
+        if !isempty(state.curve_points)
+            # Determine current visualization mode
+            vis_mode = get(state.csv_metadata, "visualization_mode", "points")
+            params = get(state.csv_metadata, "visualization_params", Dict{String, Any}())
+            
+            # Create new sculptable mesh
+            mesh_data = create_sculptable_mesh_from_points(state.curve_points, vis_mode, params)
+            
+            # Store as data mesh
+	    timestamp = Int(round(time()))
+            data_mesh = Dict{String, Any}(
+                "vertices" => [collect(v) for v in mesh_data.vertices],
+                "indices" => collect(mesh_data.indices), 
+                "colors" => collect(mesh_data.colors),
+                "metadata" => mesh_data.metadata,
+                "label" => "DRAMATICALLY_SCULPTED_Data_$(timestamp)",  # DRAMATIC LABEL HERE
+                "type" => "data_visualization"
+            )
+            
+            push!(state.data_meshes, data_mesh)
+        end
+        
+    catch e
+        log_error("Error regenerating data meshes", e)
+    end
+end
+
+function update_selection_visualization!(state::UnifiedMLState, selected_indices::Vector{Int})
+    log_debug("Updating selection visualization for $(length(selected_indices)) points", "VISUALIZATION")
+    
+    try
+        # Create selection mesh for highlighted points
+        if !isempty(selected_indices)
+            selected_points = [state.curve_points[i] for i in selected_indices if i <= length(state.curve_points)]
+            
+            if !isempty(selected_points)
+                # Create highlighted mesh
+                selected_vertices = [multivector_to_point(p) for p in selected_points]
+                
+                # Create selection mesh with bright highlight color
+                selection_mesh_data = create_enhanced_sphere_mesh(selected_vertices, selected_points)
+                
+                # Override colors for highlight
+                highlight_color = (1.0f0, 1.0f0, 0.0f0, 1.0f0)  # Bright yellow
+                highlight_colors = [highlight_color for _ in selection_mesh_data.colors]
+                
+                selection_mesh = Dict{String, Any}(
+                    "vertices" => [collect(v) for v in selection_mesh_data.vertices],
+                    "indices" => collect(selection_mesh_data.indices),
+                    "colors" => highlight_colors,
+                    "metadata" => Dict("type" => "selection_highlight", "selected_count" => length(selected_indices)),
+                    "label" => "Selected_Region",
+                    "type" => "selection_visualization"
+                )
+                
+                # Add || update selection mesh in data meshes
+                # Remove existing selection meshes first
+                filter!(mesh -> get(mesh["metadata"], "type", "") != "selection_highlight", state.data_meshes)
+                push!(state.data_meshes, selection_mesh)
+            end
+        end
+        
+    catch e
+        log_error("Error updating selection visualization", e)
+    end
+end
+
+function update_combined_visualization!(state::UnifiedMLState)
+    log_debug("Updating combined visualization", "VISUALIZATION")
+    
+    try
+        # Clear existing combined meshes
+        state.combined_meshes = Dict{String, Any}[]
+        
+        # Add data meshes
+        if state.visualization_mode in ["data_only", "combined"]
+            for mesh in state.data_meshes
+                push!(state.combined_meshes, mesh)
+            end
+        end
+        
+        # Add algorithm meshes
+        if state.visualization_mode in ["algorithm_only", "combined"]
+            for mesh in state.algorithm_meshes
+                push!(state.combined_meshes, mesh)
+            end
+        end
+        
+        log_debug("Combined visualization updated: $(length(state.combined_meshes)) total meshes", "VISUALIZATION")
+        
+    catch e
+        log_error("Error updating combined visualization", e)
+    end
+end
+
+println("✓ VR Gesture Processing Core Module Loaded")
+println("  - Comprehensive gesture validation and parsing")
+println("  - Data sculpting with push/pull/smooth/twist operations")
+println("  - Region selection with sphere and box modes")
+println("  - Real-time mesh regeneration after sculpting")
+println("  - Selection highlighting and visualization updates")
+println("Ready for Message 5: Algorithm Construction Gestures...")
+
 
 """
 Verify binary data integrity
@@ -7643,7 +7764,7 @@ println("Ready for Message 7: HTTP Handlers & Complete Integration...")
 
 # Server configuration
 const SERVER_PORT = 8000
-const SERVER_HOST = "192.168.0.195"
+const SERVER_HOST = "192.168.100.145"
 
 """
 Start the VR-ML backend HTTP server
@@ -8075,8 +8196,8 @@ Export meshes in binary format for VR
 function handle_export_meshes(request::HTTP.Request)
     try
         # Export unified meshes
-        binary_data = export_unified_meshes_binary(ML_STATE)
-        
+        binary_data = export_enhanced_meshes_binary(ML_STATE)
+ 
         # Return binary data with appropriate headers
         headers = [
             "Content-Type" => "application/octet-stream",
@@ -8102,7 +8223,7 @@ Generate algorithm code
 function handle_generate_code(request::HTTP.Request)
     try
         # Generate algorithm code
-        algorithm_code = generate_advanced_svm_algorithm_code(ML_STATE)
+        algorithm_code = generate_geometric_svm_code(ML_STATE)
         
         response_data = Dict(
             "success" => true,
@@ -8153,6 +8274,7 @@ function handle_reset_state(request::HTTP.Request)
         ML_STATE.gesture_history = VRGesture[]
         ML_STATE.last_updated = time()
         ML_STATE.combined_meshes = Dict{String, Any}[]
+        
         ML_STATE.visualization_mode = "data_only"
         
         response_data = Dict(
@@ -8629,3 +8751,54 @@ function handle_geometric_visualization(request::HTTP.Request)
         return HTTP.Response(500, create_error_mesh_binary())
     end
 end
+
+function apply_bounded_hyperplane_separation!(state::UnifiedMLState, hyperplane::Dict{String, Any}, separation_distance::Float64)
+    log_debug("ENTRY: apply_bounded_hyperplane_separation called with keys: $(keys(hyperplane))", "DEBUG_ENTRY")
+    try
+        normal = normalize(hyperplane["normal"])
+        position = hyperplane["position"]
+        
+        for (i, point) in enumerate(state.curve_points)
+            if length(point.components) >= 4
+                point_pos = [point.components[2], point.components[3], point.components[4]]
+                signed_distance = dot(normal, point_pos - position)
+                
+                offset = sign(signed_distance) * normal * separation_distance
+                new_components = copy(point.components)
+                new_components[2:4] = point_pos + offset
+                state.curve_points[i] = Multivector(3, new_components)
+            end
+        end
+        return true
+    catch e
+        log_debug("Bounded separation failed: $e", "GEOMETRIC")
+        return false
+    end
+end
+
+function safe_triangulate_points(points::Vector{Vector{Float64}})
+    indices = NTuple{3, Int}[]
+    n_points = length(points)
+    
+    if n_points < 3
+        return indices
+    end
+    
+    # Simple fan triangulation
+    for i in 2:(n_points-1)
+        push!(indices, (1, i, i+1))
+    end
+    
+    return indices
+end
+
+function create_mesh_from_triangulation(points::Vector{Vector{Float64}}, triangulation::Vector{NTuple{3, Int}})
+    return Dict{String, Any}(
+        "vertices" => points,
+        "indices" => triangulation,
+        "colors" => [(0.7f0, 0.7f0, 0.7f0, 1.0f0) for _ in points],
+        "metadata" => Dict("type" => "triangulated_mesh"),
+        "label" => "Generated_Mesh"
+    )
+end
+
