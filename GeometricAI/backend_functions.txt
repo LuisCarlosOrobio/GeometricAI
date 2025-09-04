@@ -1,0 +1,10 @@
+GeometricBackprop
+GeometricManifolds
+GeometricNeuralNetwork
+GeometricOptimizers
+geometric_product
+GeometricVisualization
+LieGroups
+Multivector
+reverse
+vector

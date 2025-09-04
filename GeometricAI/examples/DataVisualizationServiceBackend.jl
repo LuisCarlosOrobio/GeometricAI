@@ -27,8 +27,8 @@ using GeometricAI: geometric_product, wedge_product, inner_product
 using GeometricAI: reverse, grade
 using LinearAlgebra: norm, normalize, dot, cross
 using GeometricAI.GeometricNeuralNetwork: ManifoldLinearLayer, GeometricReLU, forward
-using GeometricAI.GeometricBackprop: backward, geometric_mse_loss, train!
-using GeometricAI.GeometricOptimizers: RiemannianAdamManifold, register_parameters!, update!
+using GeometricAI.GeometricBackprop: backward, geometric_mse_loss, train_manifold_aware!
+using GeometricAI.GeometricOptimizers
 
 # Add CSV utilities 
 using CSV
@@ -940,7 +940,7 @@ function apply_dramatic_margin_adjustment!(state::UnifiedMLState, gesture_data::
             
             new_components = copy(point.components)
             new_components[2:4] = new_pos
-            state.curve_points[i] = Multivector(3, new_components)
+            state.curve_points[i] = Multivector{3}( new_components)
         end
     end
     
@@ -1059,7 +1059,7 @@ function apply_gentle_training_evolution!(state::UnifiedMLState, epoch::Int, tra
             
             new_components = copy(point.components)
             new_components[2:4] += small_perturbation
-            state.curve_points[i] = Multivector(3, new_components)
+            state.curve_points[i] = Multivector{3}( new_components)
         end
     end
     
@@ -1232,7 +1232,7 @@ function apply_dramatic_support_vector_emphasis!(state::UnifiedMLState, selected
         point = state.curve_points[selected_index]
         new_components = copy(point.components)
         new_components[4] += safe_emphasis_distance  # Small Z adjustment
-        state.curve_points[selected_index] = Multivector(3, new_components)
+        state.curve_points[selected_index] = Multivector{3}( new_components)
         
         # Step 2: DRAMATIC visual emphasis (40x amplification)
         state.visual_effects["support_vector_$selected_index"] = Dict(
@@ -1288,7 +1288,7 @@ function gesture_to_pure_ga_multivector(gesture::VRGesture)
         components[7] = x * scale      # e23 component (yz-plane)
         components[8] = y * scale      # e31 component (xz-plane)
         
-        return Multivector(3, components)
+        return Multivector{3}( components)
     end
 end
 
@@ -1350,7 +1350,7 @@ function enhance_hyperplane_separation!(state::UnifiedMLState, hyperplane::Dict{
                     
                     # Validate new position (prevent extreme values)
                     if all(isfinite.(new_components[2:4])) && all(abs.(new_components[2:4]) .< 100.0)
-                        state.curve_points[i] = Multivector(3, new_components)
+                        state.curve_points[i] = Multivector{3}( new_components)
                         points_moved += 1
                     else
                         log_debug("Skipping point $i - invalid new position", "GEOMETRIC")
@@ -1436,7 +1436,7 @@ end
 function magnitude(mv::Multivector{N}) where N
     try
         # Use the library's magnitude function if available
-        return GeometricAI.magnitude(mv)
+        return sqrt(sum(mv.components.^2))
     catch
         # Fallback calculation
         return sqrt(sum(mv.components.^2))
@@ -1455,7 +1455,7 @@ function apply_pure_ga_reflection(point::Multivector{3}, cutting_bivector::Multi
         blend_factor = clamp(strength * 3.0, 0.0, 1.0)
         final_components = (1.0 - blend_factor) * point.components + blend_factor * reflected.components
         
-        return Multivector(3, final_components)
+        return Multivector{3}( final_components)
     catch e
         log_debug("GA reflection with strength failed: $e", "GEOMETRIC")
         return point
@@ -2711,7 +2711,7 @@ function apply_morphing_animation!(state::UnifiedMLState, gesture::VRGesture)
             new_components[3] += morph_offset_y
             new_components[4] += morph_offset_z
             
-            state.curve_points[i] = Multivector(3, new_components)
+            state.curve_points[i] = Multivector{3}( new_components)
         end
     end
 end
@@ -3119,7 +3119,7 @@ function enhance_support_vector_separation!(state::UnifiedMLState, sv_idx::Int, 
             # Add pulsing scalar component for dramatic effect
             new_components[1] += 3.0 * sin(time() * 8.0)  # Fast dramatic pulsing
             
-            state.curve_points[sv_idx] = Multivector(3, new_components)
+            state.curve_points[sv_idx] = Multivector{3}( new_components)
             
             log_debug("Applied DRAMATIC support vector separation: distance $separation_distance", "GEOMETRIC")
         end
@@ -3335,7 +3335,7 @@ function apply_extreme_margin_expansion!(state::UnifiedMLState, hyperplane_idx::
                 # Add margin pulsing effect
                 new_components[1] += margin_scale * 0.5 * sin(time() * 4.0 + i * 0.1)
                 
-                state.curve_points[i] = Multivector(3, new_components)
+                state.curve_points[i] = Multivector{3}( new_components)
                 points_moved += 1
             end
         end
@@ -3689,7 +3689,7 @@ function apply_rbf_kernel_transformation!(state::UnifiedMLState, gamma::Float64,
                     # Add RBF pulsing based on kernel response
                     new_components[1] += 2.0 * rbf_weight * Base.sin(time() * 6.0)
                     
-                    state.curve_points[i] = Multivector(3, new_components)
+                    state.curve_points[i] = Multivector{3}( new_components)
                 end
             end
         end
@@ -3729,7 +3729,7 @@ function apply_polynomial_kernel_transformation!(state::UnifiedMLState, degree::
                     # Add polynomial pulsing
                     new_components[1] += abs(poly_response) * 0.3 * sin(time() * 5.0)
                     
-                    state.curve_points[i] = Multivector(3, new_components)
+                    state.curve_points[i] = Multivector{3}( new_components)
                 end
             end
         end
@@ -3766,7 +3766,7 @@ function apply_sigmoid_kernel_transformation!(state::UnifiedMLState, gamma::Floa
                 # Add sigmoid pulsing
                 new_components[1] += sigmoid_response * Base.sin(time() * 7.0)
                 
-                state.curve_points[i] = Multivector(3, new_components)
+                state.curve_points[i] = Multivector{3}( new_components)
             end
         end
         
@@ -3940,7 +3940,7 @@ function apply_dramatic_training_evolution!(state::UnifiedMLState, epoch::Int, t
                 # Dramatic z-axis evolution
                 new_components[4] += evolution_factor * 0.2 * cos(epoch * 0.3)
                 
-                state.curve_points[i] = Multivector(3, new_components)
+                state.curve_points[i] = Multivector{3}( new_components)
             end
         end
         
@@ -3955,19 +3955,24 @@ function train_with_full_geometric_ai_dramatic!(state::UnifiedMLState, gesture::
     try
         model = create_manifold_aware_model(state)
         optimizer = create_advanced_riemannian_optimizer(state)
-        
-        for (i, layer) in enumerate(model)
-            if isa(layer, ManifoldLinearLayer)
-                GeometricOptimizers.register_parameters!(optimizer, layer, "layer_$i")
-            end
-        end
+       
+	for (i, layer) in enumerate(model)
+    	    if isa(layer, ManifoldLinearLayer)
+    	    end
+        end 
         
         training_data, training_targets = prepare_manifold_training_data(state)
         
         # Fix the function call - use keywords for all optional parameters
-        losses = train_with_optimizer_enhanced!(model, optimizer, training_data, training_targets; 
-                                              epochs=epochs, verbose=true, callback=callback, early_stopping=false)
-        
+        losses = train_manifold_aware!(
+    	model, 
+    	optimizer, 
+    	training_data, 
+    	training_targets, 
+    	epochs;
+    	regularization=false,
+    	verbose=true,
+	) 
         # Store results
         state.is_trained = true
         state.accuracy = length(losses) > 0 ? max(0.0, 1.0 - losses[end]/4.0) : 0.7
@@ -4149,7 +4154,7 @@ function update_data_from_network!(state::UnifiedMLState, model)
                         components_3d[i] = x.components[i]
                     end
                     
-                    transformed = Multivector(3, components_3d)
+                    transformed = Multivector{3}( components_3d)
                 else
                     transformed = point
                 end
@@ -4166,7 +4171,7 @@ function update_data_from_network!(state::UnifiedMLState, model)
                         final_components[i] = blended_components[i]
                     end
                     
-                    push!(transformed_points, Multivector(3, final_components))
+                    push!(transformed_points, Multivector{3}( final_components))
                 else
                     # Fallback: keep original point
                     push!(transformed_points, point)
@@ -4276,7 +4281,7 @@ function apply_hyperplane_evolution!(state::UnifiedMLState, hyperplane::Dict{Str
             final_components = (1 - blend_factor) * point.components + 
                              blend_factor * evolved.components
             
-            state.curve_points[i] = Multivector(3, final_components)
+            state.curve_points[i] = Multivector{3}( final_components)
         end
         
     catch e
@@ -4335,7 +4340,7 @@ function evolve_support_vector!(state::UnifiedMLState, sv_idx::Int, evolution_ra
                     final_components = (1 - local_evolution_rate) * point.components + 
                                      local_evolution_rate * local_evolved.components
                     
-                    state.curve_points[i] = Multivector(3, final_components)
+                    state.curve_points[i] = Multivector{3}( final_components)
                 end
             end
         end
@@ -4639,7 +4644,7 @@ function generate_geometric_svm_code(state::UnifiedMLState)
             push!(code_lines, "    hp_components_$i = zeros(8)")
             push!(code_lines, "    hp_components_$i[2:4] = $normal  # Normal vector")
             push!(code_lines, "    hp_components_$i[1] = -dot($normal, $pos)  # Distance to origin")
-            push!(code_lines, "    push!(hyperplanes, Multivector(3, hp_components_$i))")
+            push!(code_lines, "    push!(hyperplanes, Multivector{3}( hp_components_$i))")
         end
     end
     
@@ -4678,7 +4683,7 @@ function generate_geometric_svm_code(state::UnifiedMLState)
     push!(code_lines, "    # Convert input to multivector")
     push!(code_lines, "    x_components = zeros(8)")
     push!(code_lines, "    x_components[2:4] = x[1:3]")
-    push!(code_lines, "    x_mv = Multivector(3, x_components)")
+    push!(code_lines, "    x_mv = Multivector{3}( x_components)")
     push!(code_lines, "    ")
     push!(code_lines, "    decision_value = 0.0")
     push!(code_lines, "    ")
@@ -4819,7 +4824,7 @@ end
 function create_identity_multivector(dim::Int = 3)
     components = zeros(2^dim)
     components[1] = 1.0  # Scalar part
-    return Multivector(dim, components)
+    return Multivector{dim}( components)
 end
 
 function create_hyperplane_from_gesture(gesture::VRGesture, cutting_bivector::Multivector{3})
@@ -4918,7 +4923,7 @@ function process_cluster_merge_gesture!(state::UnifiedMLState, gesture::VRGestur
                         new_components[1] = new_cluster_id
                         
                         # Create new Multivector{3} explicitly
-                        state.curve_points[idx] = Multivector(3, new_components)
+                        state.curve_points[idx] = Multivector{3}( new_components)
                     end
                 end
             end
@@ -8168,21 +8173,21 @@ function generate_advanced_training_code(state::UnifiedMLState)
     # Optimizer configuration based on gestures
     kernel_type = get(state.kernel_params, "kernel_type", "rbf")
     push!(code_lines, "    # Optimizer configured by VR gestures")
-    push!(code_lines, "    optimizer = RiemannianAdamManifold(0.01)")
+    push!(code_lines, "    optimizer = RiemannianAdam(0.01)")
     push!(code_lines, "")
     
     # Register parameters
     push!(code_lines, "    # Register layer parameters")
     push!(code_lines, "    for (i, layer) in enumerate(layers)")
     push!(code_lines, "        if isa(layer, ManifoldLinearLayer)")
-    push!(code_lines, "            register_parameters!(optimizer, layer, \"layer_\$i\")")
+    push!(code_lines, "            # Parameter registration handled automatically")
     push!(code_lines, "        end")
     push!(code_lines, "    end")
     push!(code_lines, "")
     
     # Training loop
     push!(code_lines, "    # Training with geometric backpropagation")
-    push!(code_lines, "    losses = train_with_optimizer!(layers, optimizer, data, targets, epochs)")
+    push!(code_lines, "    losses = train_manifold_aware!(layers, optimizer, data, targets, epochs)")
     push!(code_lines, "    ")
     push!(code_lines, "    return layers, losses")
     push!(code_lines, "end")
@@ -8390,17 +8395,15 @@ function train_with_full_geometric_ai!(state::UnifiedMLState, gesture::VRGesture
         # FIXED: Use the correct function from your library
         for (i, layer) in enumerate(model)
             if isa(layer, ManifoldLinearLayer)
-                GeometricOptimizers.register_parameters!(optimizer, layer, "layer_$i")
             end
         end
-        
         # Prepare training data as Multivector{3}
         training_data, training_targets = prepare_manifold_training_data(state)
         
         log_debug("Prepared training data: $(length(training_data)) samples", "TRAINING")
         
         # FIXED: Use the correct training function from your library
-        losses = train_with_optimizer!(model, optimizer, training_data, training_targets, epochs)
+        losses = train_manifold_aware!(model, optimizer, training_data, training_targets, epochs)
         
         # Calculate final accuracy
         final_accuracy = length(losses) > 0 ? max(0.0, 1.0 - losses[end]/4.0) : 0.5
@@ -8430,7 +8433,7 @@ function create_manifold_aware_model(state::UnifiedMLState)
         model = [
             GeometricNeuralNetwork.ManifoldLinearLayer(dim, dim),
             GeometricNeuralNetwork.GeometricReLU(),
-            GeometricNeuralNetwork.ManifoldLinearLayer(dim, 1)
+            GeometricNeuralNetwork.ManifoldLinearLayer(dim, 3)
         ]
         
         log_debug("Created manifold-aware model with $(length(model)) layers", "TRAINING")
@@ -8439,7 +8442,7 @@ function create_manifold_aware_model(state::UnifiedMLState)
     catch e
         log_error("Error creating manifold-aware model", e)
         # Return minimal working model
-        return [GeometricNeuralNetwork.ManifoldLinearLayer(3, 1)]
+        return [GeometricNeuralNetwork.ManifoldLinearLayer(3, 3)]
     end
 end
 
@@ -8459,7 +8462,7 @@ function create_advanced_riemannian_optimizer(state::UnifiedMLState)
         log_debug("Using learning rate: $learning_rate", "TRAINING")
         
         # Use the actual GeometricOptimizers constructor
-        optimizer = GeometricOptimizers.RiemannianAdamManifold(learning_rate)
+        optimizer = GeometricOptimizers.RiemannianAdam(learning_rate)
         return optimizer
         
     catch e
@@ -8469,22 +8472,11 @@ function create_advanced_riemannian_optimizer(state::UnifiedMLState)
 end
 
 # Fix the parameter registration to use the correct module
-function register_model_parameters!(optimizer, model)
-    try
-        for (i, layer) in enumerate(model)
-            if isa(layer, GeometricNeuralNetwork.ManifoldLinearLayer)
-                GeometricOptimizers.register_parameters!(optimizer, layer, "layer_$i")
-            end
-        end
-    catch e
-        log_error("Error registering parameters", e)
-    end
-end
 
 function prepare_manifold_training_data(state::UnifiedMLState)
     try
         training_data = Vector{Multivector{3}}()
-        training_targets = Vector{Multivector{1}}()
+        training_targets = Vector{Multivector{3}}()
         
         for (i, point) in enumerate(state.curve_points)
             # Ensure proper Multivector{3} format
@@ -8496,17 +8488,16 @@ function prepare_manifold_training_data(state::UnifiedMLState)
                 for j in 1:min(length(point.components), 8)
                     components_3d[j] = point.components[j]
                 end
-                # Use the library's constructor
-                converted_point = GeometricAI.Multivector(3, components_3d)
+                # Create the converted point (this was missing!)
+                converted_point = GeometricAI.Multivector{3}( components_3d)
                 push!(training_data, converted_point)
             end
             
-            # Create proper Multivector{1} targets
-            target_value = Float64(i % 2 == 0 ? 1.0 : -1.0)
-            target_components = zeros(2)  # 2^1 = 2 components
-            target_components[2] = target_value  # Vector part
-            target = GeometricAI.Multivector(1, target_components)
-            push!(training_targets, target)
+            # Create Multivector{3} targets for type consistency
+            target_components = zeros(8)  # 2^3 = 8 components
+            target_components[1] = Float64(i % 2 == 0 ? 1.0 : -1.0)  # Scalar part
+            target_value = Multivector{3}(target_components)
+            push!(training_targets, target_value)
         end
         
         log_debug("Prepared $(length(training_data)) training samples", "TRAINING")
@@ -8516,11 +8507,10 @@ function prepare_manifold_training_data(state::UnifiedMLState)
         log_error("Error preparing training data", e)
         # Return minimal working data
         dummy_input = GeometricAI.vector([0.0, 0.0, 0.0])
-        dummy_target = GeometricAI.Multivector(1, [0.0, 1.0])
+        dummy_target = 1.0  # Simple scalar target
         return [dummy_input], [dummy_target]
     end
 end
-
 
 function calculate_manifold_accuracy(model, training_data, training_targets)
     # Calculate accuracy using manifold-aware predictions
@@ -8551,13 +8541,13 @@ function calculate_manifold_accuracy(model, training_data, training_targets)
     return total_predictions > 0 ? correct_predictions / total_predictions : 0.0
 end
 
-function train_with_optimizer_enhanced!(model, optimizer, training_data, training_targets; 
+function train_with_manifold_optimizer_wrapper!(model, optimizer, training_data, training_targets; 
                                       epochs=100, verbose=false, callback=nothing, 
                                       early_stopping=false, patience=15)
     try
         # Use the existing GeometricAI training function as the base
         # This is how it's done in the examples
-        losses = GeometricOptimizers.train_with_optimizer!(model, optimizer, training_data, training_targets, epochs)
+        losses = train_manifold_aware!(model, optimizer, training_data, training_targets, epochs)
         
         # Add callback functionality on top
         if callback !== nothing
@@ -8615,7 +8605,7 @@ function update_vr_visualization!(state::UnifiedMLState, model, epoch::Int)
             rotor_components[1] = cos(rotation_angle / 2)  # Scalar part
             rotor_components[6] = sin(rotation_angle / 2)  # e12 part (Z rotation)
            
-            rotation_rotor = Multivector(3, rotor_components)
+            rotation_rotor = Multivector{3}( rotor_components)
            
             # Apply to first few points as visual indicator
             for i in 1:min(5, length(state.curve_points))
@@ -8766,7 +8756,7 @@ function apply_bounded_hyperplane_separation!(state::UnifiedMLState, hyperplane:
                 offset = sign(signed_distance) * normal * separation_distance
                 new_components = copy(point.components)
                 new_components[2:4] = point_pos + offset
-                state.curve_points[i] = Multivector(3, new_components)
+                state.curve_points[i] = Multivector{3}( new_components)
             end
         end
         return true

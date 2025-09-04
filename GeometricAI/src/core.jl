@@ -1,15 +1,30 @@
-# Fixed Multivector structure and operations
+# Fixed Multivector structure and operations with proper inner product and numerical stability
 struct Multivector{N}
     components::Vector{Float64}
     # Stores components for scalar, vectors, bivectors, etc.
     # N is the dimension of the underlying vector space
 end
 
-# Constructor for creating Multivector instances
+# Constructor for creating Multivector instances with validation
 function Multivector(dimension::Int, components::Vector{Float64})
     if length(components) != 2^dimension
         error("Component vector length must be 2^dimension")
     end
+    
+    # Check for NaN or Inf values
+    if any(!isfinite(c) for c in components)
+        error("Multivector components must be finite")
+    end
+    
+    Multivector{dimension}(components)
+end
+
+# Safe constructor with default values
+function Multivector(dimension::Int; default_value::Float64=0.0)
+    if dimension < 0 || dimension > 10  # Reasonable upper bound
+        error("Dimension must be between 0 and 10")
+    end
+    components = fill(default_value, 2^dimension)
     Multivector{dimension}(components)
 end
 
@@ -19,10 +34,13 @@ function Base.show(io::IO, mv::Multivector{N}) where N
     
     # Only show non-zero components for clarity
     shown = false
+    tolerance = 1e-10
+    
     for (i, val) in enumerate(mv.components)
-        if !isapprox(val, 0, atol=1e-10)
+        if abs(val) > tolerance
             if shown
-                print(io, " + ")
+                print(io, val >= 0 ? " + " : " - ")
+                val = abs(val)
             end
             if i == 1
                 print(io, "$val")
@@ -50,23 +68,93 @@ function subscript_indices(index::Int, dimension::Int)
     join(indices, "")
 end
 
-# Create scalar multivector
+# Create scalar multivector with validation
 function scalar(value::Real, dimension::Int)
+    if !isfinite(value)
+        error("Scalar value must be finite")
+    end
+    if dimension < 0 || dimension > 10
+        error("Dimension must be between 0 and 10")
+    end
+    
     components = zeros(2^dimension)
-    components[1] = value
+    components[1] = Float64(value)
     Multivector(dimension, components)
 end
 
-# Create vector multivector
+# Create vector multivector with validation
 function vector(values::Vector{Float64})
+    if any(!isfinite(v) for v in values)
+        error("Vector components must be finite")
+    end
+    if length(values) == 0 || length(values) > 10
+        error("Vector length must be between 1 and 10")
+    end
+    
     dimension = length(values)
     components = zeros(2^dimension)
     components[2:dimension+1] = values
     Multivector(dimension, components)
 end
 
-# Geometric product - the fundamental operation
+# FIXED: Proper symmetric inner product
+function inner_product(a::Multivector{N}, b::Multivector{N}) where N
+    # Symmetric inner product: ⟨a,b⟩ = scalar_part((a† * b + b† * a) / 2)
+    # where † denotes reversion
+    
+    a_rev = reverse(a)
+    b_rev = reverse(b)
+    
+    # Compute a† * b and b† * a
+    prod1 = geometric_product(a_rev, b)
+    prod2 = geometric_product(b_rev, a)
+    
+    # Take the symmetric part and extract scalar
+    symmetric_part = 0.5 * (prod1.components[1] + prod2.components[1])
+    
+    return symmetric_part
+end
+
+# Left contraction (the previous "inner product")
+function left_contraction(a::Multivector{N}, b::Multivector{N}) where N
+    result = zeros(2^N)
+    
+    for i in 1:2^N
+        for j in 1:2^N
+            idx_i, idx_j = i-1, j-1
+            
+            # Get grades (number of basis vectors)
+            grade_i = count_ones(idx_i)
+            grade_j = count_ones(idx_j)
+            
+            # Left contraction: A⌋B is non-zero only when grade_i ≤ grade_j
+            if grade_i <= grade_j
+                # Check if basis_i is contained in basis_j
+                if (idx_i & idx_j) == idx_i
+                    sign = compute_sign(idx_i, idx_j)
+                    result_idx = idx_j ⊻ idx_i + 1  # XOR to get the remaining basis
+                    result[result_idx] += sign * a.components[i] * b.components[j]
+                end
+            end
+        end
+    end
+    
+    Multivector(N, result)
+end
+
+# Right contraction
+function right_contraction(a::Multivector{N}, b::Multivector{N}) where N
+    # A⌊B = rev(rev(B)⌋rev(A))
+    return reverse(left_contraction(reverse(b), reverse(a)))
+end
+
+# Geometric product - the fundamental operation (unchanged but with validation)
 function geometric_product(a::Multivector{N}, b::Multivector{N}) where N
+    # Validate inputs
+    if any(!isfinite(c) for c in a.components) || any(!isfinite(c) for c in b.components)
+        error("Multivector components must be finite")
+    end
+    
     result = zeros(2^N)
     
     # Compute the product using the geometric algebra rules
@@ -85,10 +173,17 @@ function geometric_product(a::Multivector{N}, b::Multivector{N}) where N
         end
     end
     
+    # Check for overflow
+    if any(!isfinite(r) for r in result)
+        @warn "Geometric product resulted in non-finite values"
+        # Clamp to finite values
+        result = clamp.(result, -1e100, 1e100)
+    end
+    
     Multivector(N, result)
 end
 
-# Compute sign for geometric product
+# Compute sign for geometric product (unchanged)
 function compute_sign(a::Int, b::Int)
     swaps = 0
     
@@ -106,13 +201,17 @@ function compute_sign(a::Int, b::Int)
     return (-1)^swaps
 end
 
-# Helper function to get bit length
+# Helper function to get bit length (unchanged)
 function bit_length(n::Int)
     n == 0 ? 0 : floor(Int, log2(n)) + 1
 end
 
-# Wedge product - outer product
+# Wedge product - outer product (unchanged but with validation)
 function wedge_product(a::Multivector{N}, b::Multivector{N}) where N
+    if any(!isfinite(c) for c in a.components) || any(!isfinite(c) for c in b.components)
+        error("Multivector components must be finite")
+    end
+    
     result = zeros(2^N)
     
     for i in 1:2^N
@@ -131,54 +230,82 @@ function wedge_product(a::Multivector{N}, b::Multivector{N}) where N
     Multivector(N, result)
 end
 
-# FIXED: Inner product - contraction (this was the buggy function!)
-function inner_product(a::Multivector{N}, b::Multivector{N}) where N
-    result = zeros(2^N)
-    
-    for i in 1:2^N
-        for j in 1:2^N
-            idx_i, idx_j = i-1, j-1
-            
-            # Get grades (number of basis vectors)
-            grade_i = count_ones(idx_i)
-            grade_j = count_ones(idx_j)
-            
-            # FIXED: Proper inner product condition
-            # Inner product A·B is non-zero only when |grade_i - grade_j| = grade_result
-            # For the left contraction: A⌋B, we need grade_i ≤ grade_j
-            if grade_i <= grade_j
-                # Check if basis_i is contained in basis_j
-                if (idx_i & idx_j) == idx_i
-                    sign = compute_sign(idx_i, idx_j)
-                    result_idx = idx_j ⊻ idx_i + 1  # XOR to get the remaining basis
-                    result[result_idx] += sign * a.components[i] * b.components[j]
-                end
-            end
-        end
-    end
-    
-    Multivector(N, result)
-end
-
-# Add a safe inner product specifically for distance calculations
+# ENHANCED: Robust magnitude computation
 function magnitude_squared(mv::Multivector{N}) where N
     # For a multivector A, |A|² = A * reverse(A), which gives a scalar
     rev_mv = reverse(mv)
-    product = geometric_product(mv, rev_mv)
     
-    # The result should be a scalar (first component)
-    scalar_part = product.components[1]
-    
-    # SAFETY: Ensure we always return a non-negative value for magnitude squared
-    return abs(scalar_part)
+    try
+        product = geometric_product(mv, rev_mv)
+        
+        # The result should be a scalar (first component)
+        scalar_part = product.components[1]
+        
+        # Ensure we return a non-negative value
+        result = abs(scalar_part)
+        
+        # Check for numerical issues
+        if !isfinite(result)
+            @warn "Magnitude computation resulted in non-finite value, using component norm"
+            return sum(abs2, mv.components)
+        end
+        
+        return result
+    catch e
+        @warn "Geometric product failed in magnitude computation, using component norm: $e"
+        return sum(abs2, mv.components)
+    end
 end
 
-# Safe magnitude function
+# Safe magnitude function with multiple fallbacks
 function magnitude(mv::Multivector{N}) where N
-    return sqrt(magnitude_squared(mv))
+    try
+        mag_sq = magnitude_squared(mv)
+        if mag_sq < 0
+            @warn "Negative magnitude squared, taking absolute value"
+            mag_sq = abs(mag_sq)
+        end
+        
+        result = sqrt(mag_sq)
+        
+        if !isfinite(result)
+            @warn "Non-finite magnitude, using component norm"
+            return sqrt(sum(abs2, mv.components))
+        end
+        
+        return result
+    catch e
+        @warn "Magnitude computation failed, using component norm: $e"
+        return sqrt(sum(abs2, mv.components))
+    end
 end
 
-# Reverse operation (important for rotations)
+# ENHANCED: Robust normalization
+function normalize_multivector(mv::Multivector{N}) where N
+    mag = magnitude(mv)
+    
+    if mag < 1e-15
+        @warn "Attempting to normalize near-zero multivector"
+        # Return a unit scalar
+        components = zeros(2^N)
+        components[1] = 1.0
+        return Multivector(N, components)
+    end
+    
+    normalized_components = mv.components ./ mag
+    
+    # Verify normalization
+    if any(!isfinite(c) for c in normalized_components)
+        @warn "Normalization produced non-finite values"
+        components = zeros(2^N)
+        components[1] = 1.0
+        return Multivector(N, components)
+    end
+    
+    return Multivector(N, normalized_components)
+end
+
+# Reverse operation (unchanged)
 function reverse(mv::Multivector{N}) where N
     result = copy(mv.components)
     
@@ -192,8 +319,12 @@ function reverse(mv::Multivector{N}) where N
     Multivector(N, result)
 end
 
-# Grade extraction
+# Grade extraction (unchanged)
 function grade(mv::Multivector{N}, k::Int) where N
+    if k < 0 || k > N
+        return Multivector(N, zeros(2^N))
+    end
+    
     result = zeros(2^N)
     
     for i in 1:2^N
@@ -205,31 +336,86 @@ function grade(mv::Multivector{N}, k::Int) where N
     Multivector(N, result)
 end
 
-# Scalar multiplication for multivectors
+# ENHANCED: Safe scalar multiplication
 function Base.:*(scalar::Number, mv::Multivector{N}) where N
-    Multivector(N, scalar * mv.components)
+    if !isfinite(scalar)
+        error("Scalar multiplier must be finite")
+    end
+    
+    result = Float64(scalar) * mv.components
+    
+    if any(!isfinite(r) for r in result)
+        error("Scalar multiplication resulted in non-finite values")
+    end
+    
+    Multivector(N, result)
 end
 
 function Base.:*(mv::Multivector{N}, scalar::Number) where N
     scalar * mv
 end
 
-# Multivector addition
+# ENHANCED: Safe multivector addition
 function Base.:+(a::Multivector{N}, b::Multivector{N}) where N
-    Multivector(N, a.components + b.components)
+    result = a.components + b.components
+    
+    if any(!isfinite(r) for r in result)
+        @warn "Addition resulted in non-finite values"
+        result = clamp.(result, -1e100, 1e100)
+    end
+    
+    Multivector(N, result)
 end
 
-# Multivector subtraction
+# ENHANCED: Safe multivector subtraction
 function Base.:-(a::Multivector{N}, b::Multivector{N}) where N
-    Multivector(N, a.components - b.components)
+    result = a.components - b.components
+    
+    if any(!isfinite(r) for r in result)
+        @warn "Subtraction resulted in non-finite values"
+        result = clamp.(result, -1e100, 1e100)
+    end
+    
+    Multivector(N, result)
 end
 
-# Multivector negation
+# Multivector negation (unchanged)
 function Base.:-(mv::Multivector{N}) where N
     Multivector(N, -mv.components)
 end
 
+# ENHANCED: Safe equality comparison
+function Base.:(==)(a::Multivector{N}, b::Multivector{N}) where N
+    return isapprox(a.components, b.components, atol=1e-12, rtol=1e-10)
+end
+
+# Approximate equality with custom tolerance
+function isapprox_multivector(a::Multivector{N}, b::Multivector{N}; 
+                            atol::Float64=1e-12, rtol::Float64=1e-10) where N
+    return isapprox(a.components, b.components, atol=atol, rtol=rtol)
+end
+
+# Grade involution (useful for some operations)
+function grade_involution(mv::Multivector{N}) where N
+    result = copy(mv.components)
+    
+    for i in 1:2^N
+        grade = count_ones(i-1)
+        if grade % 2 == 1  # Odd grades get negated
+            result[i] = -result[i]
+        end
+    end
+    
+    Multivector(N, result)
+end
+
+# Conjugation (combines reverse and grade involution)
+function conjugate(mv::Multivector{N}) where N
+    return grade_involution(reverse(mv))
+end
+
 # Export the main types and functions
 export Multivector, scalar, vector
-export geometric_product, wedge_product, inner_product
-export reverse, grade, magnitude, magnitude_squared
+export geometric_product, wedge_product, inner_product, left_contraction, right_contraction
+export reverse, grade, magnitude, magnitude_squared, normalize_multivector
+export conjugate, grade_involution, isapprox_multivector

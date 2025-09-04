@@ -1,0 +1,29 @@
+src/GeometricAI.jl:15:export Multivector, scalar, vector
+src/GeometricAI.jl:16:export geometric_product, wedge_product, inner_product
+src/GeometricAI.jl:17:export reverse, grade
+src/GeometricAI.jl:20:export GeometricVisualization, GeometricManifolds
+src/GeometricAI.jl:21:export GeometricNeuralNetwork, GeometricBackprop, GeometricOptimizers, LieGroups
+src/neural/GeometricBackprop.jl:656:export RiemannianGradients, backward, geometric_mse_loss, geometric_cross_entropy_loss
+src/neural/GeometricBackprop.jl:657:export manifold_regularization_loss, train_manifold_aware!, clip_gradients!
+src/neural/GeometricBackprop.jl:658:export compute_jacobi_field_differential, compute_parallel_transport_differential
+src/neural/GeometricNeuralNetwork.jl:597:export GeometricLayer, ManifoldLinearLayer, GeometricReLU
+src/neural/GeometricNeuralNetwork.jl:598:export ExponentialMapLayer, LogarithmicMapLayer, ParallelTransportLayer
+src/neural/GeometricNeuralNetwork.jl:599:export GeometricAttentionLayer, ManifoldDropout, RiemannianBatchNorm
+src/neural/GeometricNeuralNetwork.jl:600:export GeodesicConvolution, CurvaturePooling
+src/neural/GeometricNeuralNetwork.jl:601:export forward, frechet_mean, softmax
+src/neural/GeometricOptimizers.jl:876:export ManifoldOptimizer, RiemannianGD, RiemannianAdamManifold, TrustRegionNewton, NaturalGradientDescent
+src/neural/GeometricOptimizers.jl:877:export register_parameter!, update!, train_with_manifold_optimizer!
+src/neural/GeometricOptimizers.jl:878:export retraction_spd_exponential, retraction_spd_projection, retraction_stiefel_qr
+src/neural/GeometricOptimizers.jl:879:export vector_transport_parallel_transport, vector_transport_projection
+src/manifolds/GeometricManifolds.jl:482:export StatisticalManifold, geodesic, exponential_map, logarithmic_map
+src/manifolds/GeometricManifolds.jl:483:export parallel_transport, project_to_tangent_space, sectional_curvature
+src/manifolds/GeometricManifolds.jl:484:export data_to_statistical_manifold, compute_fisher_information_gaussian
+src/manifolds/GeometricManifolds.jl:485:export compute_christoffel_symbols, compute_riemann_curvature
+src/manifolds/LieGroups.jl:648:export LieGroup, SO3, so3, SE3, se3
+src/manifolds/LieGroups.jl:649:export hat, vee, adjoint, exp, log
+src/manifolds/LieGroups.jl:650:export to_rotor, from_rotor, exp_multivector
+src/manifolds/LieGroups.jl:651:export integrate, slerp, sclerp
+src/manifolds/LieGroups.jl:652:export metric, distance, geodesic
+src/manifolds/LieGroups.jl:653:export rotation_from_axis_angle, axis_angle_from_rotation
+src/manifolds/LieGroups.jl:654:export rotation_from_euler_zyx, euler_zyx_from_rotation
+src/manifolds/LieGroups.jl:655:export rotation_from_quaternion, quaternion_from_rotation

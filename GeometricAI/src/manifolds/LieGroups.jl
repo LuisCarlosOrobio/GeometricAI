@@ -1,7 +1,8 @@
 # Lie Groups module for GeometricAI
 module LieGroups
 
-using ..GeometricAI: Multivector, vector, normalize, norm, geometric_product, reverse, grade
+using ..GeometricAI: Multivector, vector, geometric_product, reverse, grade
+# Remove the problematic imports and use LinearAlgebra versions directly
 using LinearAlgebra: normalize, norm, dot, tr, det, diag, svd, eigen, I, cross, zeros, argmax
 using StaticArrays
 

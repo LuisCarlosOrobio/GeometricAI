@@ -1,4 +1,5 @@
-# GeometricAI/src/GeometricAI.jl
+# Update the main GeometricAI.jl file to include proper exports:
+
 module GeometricAI
 # Core geometric algebra functionality
 include("core.jl")
@@ -19,5 +20,9 @@ export reverse, grade
 # Export submodules
 export GeometricVisualization, GeometricManifolds
 export GeometricNeuralNetwork, GeometricBackprop, GeometricOptimizers, LieGroups
+
+# Export key types from neural networks
+export ManifoldLinearLayer, GeometricReLU, RiemannianBatchNorm
+export ExponentialMapLayer, LogarithmicMapLayer, ParallelTransportLayer
 
 end # module
