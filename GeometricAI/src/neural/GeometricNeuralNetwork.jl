@@ -105,7 +105,7 @@ function ManifoldLinearLayer(input_dim::Int, output_dim::Int;
                            initialization::Symbol=:xavier)
     
     if input_dim <= 0 || output_dim <= 0
-        error("Layer dimensions must be positive")
+	throw(ArgumentError("Layer dimensions must be positive"))
     end
     
     if !(dimension_strategy ∈ [:pad_zero, :pad_mean, :truncate, :error])
@@ -315,16 +315,17 @@ function safe_matrix_sqrt(A::Matrix{Float64})
 end
 
 # ENHANCED: Geometric ReLU with mathematically justified grade preservation
-struct GeometricReLU <: GeometricLayer 
+struct GeometricReLU <: GeometricLayer
     preserve_grades::Vector{Int}  # Which grades to preserve unchanged
     negative_slope::Float64       # Slope for negative values (LeakyReLU behavior)
     grade_coupling::Dict{Int, Float64}  # Coupling strengths between grades
-end
-
-function GeometricReLU(preserve_grades::Vector{Int}=[0]; 
-                      negative_slope::Float64=0.0,
-                      grade_coupling::Dict{Int, Float64}=Dict{Int, Float64}())
-    GeometricReLU(preserve_grades, negative_slope, grade_coupling)
+    
+    # Inner constructor with keyword arguments
+    function GeometricReLU(; preserve_grades::Vector{Int}=[0],
+                          negative_slope::Float64=0.0,
+                          grade_coupling::Dict{Int, Float64}=Dict{Int, Float64}())
+        new(preserve_grades, negative_slope, grade_coupling)
+    end
 end
 
 # Enhanced forward pass with grade coupling

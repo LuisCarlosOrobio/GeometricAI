@@ -93,8 +93,13 @@ function vector(values::Vector{Float64})
     
     dimension = length(values)
     components = zeros(2^dimension)
-    components[2:dimension+1] = values
-    Multivector(dimension, components)
+    
+    # Correct mapping: e_i goes to index 2^(i-1)
+    for i in 1:dimension
+        components[2^(i-1) + 1] = values[i]  # +1 for 1-based indexing
+    end
+    
+    return Multivector(dimension, components)
 end
 
 # FIXED: Proper symmetric inner product
@@ -183,17 +188,49 @@ function geometric_product(a::Multivector{N}, b::Multivector{N}) where N
     Multivector(N, result)
 end
 
-# Compute sign for geometric product (unchanged)
 function compute_sign(a::Int, b::Int)
+    if a == b
+        # Same index - need to check the grade
+        grade = count_ones(a)
+        if grade % 4 == 2 || grade % 4 == 3
+            return -1  # Bivectors and trivectors square to -1
+        else
+            return 1   # Scalars and vectors square to +1
+        end
+    end
+    
+    # Different indices - count swaps as before
     swaps = 0
     
-    # Count number of basis vector swaps needed
-    for i in 0:max(bit_length(a), bit_length(b))-1
-        if (a >> i) & 1 == 1
-            for j in 0:i-1
-                if (b >> j) & 1 == 1
-                    swaps += 1
-                end
+    # Convert to bit positions
+    bits_a = Int[]
+    bits_b = Int[]
+    
+    temp = a
+    pos = 0
+    while temp > 0
+        if temp & 1 == 1
+            push!(bits_a, pos)
+        end
+        temp >>= 1
+        pos += 1
+    end
+    
+    temp = b
+    pos = 0
+    while temp > 0
+        if temp & 1 == 1
+            push!(bits_b, pos)
+        end
+        temp >>= 1
+        pos += 1
+    end
+    
+    # Count inversions
+    for bit_a in bits_a
+        for bit_b in bits_b
+            if bit_b < bit_a
+                swaps += 1
             end
         end
     end
