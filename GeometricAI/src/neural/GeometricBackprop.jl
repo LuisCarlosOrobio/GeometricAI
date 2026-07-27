@@ -1,7 +1,7 @@
 # Enhanced Backpropagation module for GeometricAI neural networks
 module GeometricBackprop
 
-using ..GeometricAI: Multivector
+using ..GeometricAI: Multivector, grade1_indices
 using ..GeometricManifolds
 using ..GeometricNeuralNetwork
 using LinearAlgebra
@@ -96,9 +96,9 @@ function backward(layer::ManifoldLinearLayer,
                   grad_output::Multivector{M}, 
                   layer_id::String) where {N, M}
     
-    # Extract vector components
-    input_vec = input.components[2:min(N+1, length(input.components))]
-    grad_output_vec = grad_output.components[2:min(M+1, length(grad_output.components))]
+    # Extract grade-1 (vector) components in the GA basis (matches forward).
+    input_vec = input.components[grade1_indices(N)]
+    grad_output_vec = grad_output.components[grade1_indices(M)]
     
     # Pad vectors to match layer dimensions
     if length(input_vec) < layer.input_dim
@@ -131,8 +131,11 @@ function backward(layer::ManifoldLinearLayer,
         # Convert back to multivector
         input_grad_components = zeros(2^N)
         input_grad_components[1] = grad_output.components[1]  # Preserve scalar gradient
-        n_fill = min(length(input_grad_vec), N)
-        input_grad_components[2:n_fill+1] = input_grad_vec[1:n_fill]
+        gidx = grade1_indices(N)
+        n_fill = min(length(input_grad_vec), length(gidx))
+        for k in 1:n_fill
+            input_grad_components[gidx[k]] = input_grad_vec[k]
+        end
         input_grad = Multivector(N, input_grad_components)
         
         return input_grad, weight_grad, bias_grad, metric_grad
@@ -146,8 +149,11 @@ function backward(layer::ManifoldLinearLayer,
         input_grad_vec = layer.weight' * grad_output_vec
         input_grad_components = zeros(2^N)
         input_grad_components[1] = grad_output.components[1]
-        n_fill = min(length(input_grad_vec), N)
-        input_grad_components[2:n_fill+1] = input_grad_vec[1:n_fill]
+        gidx = grade1_indices(N)
+        n_fill = min(length(input_grad_vec), length(gidx))
+        for k in 1:n_fill
+            input_grad_components[gidx[k]] = input_grad_vec[k]
+        end
         input_grad = Multivector(N, input_grad_components)
         
         return input_grad, weight_grad, bias_grad, metric_grad
@@ -355,18 +361,40 @@ function backward(layer::GeometricReLU,
                   grad_output::Multivector{N}) where N
     
     grad_components = copy(grad_output.components)
-    
+
+    # Recompute the same per-grade magnitudes the forward pass used, so the
+    # backward derivative matches the forward's coupling_factor / negative_slope
+    # scaling (the previous version applied a plain ReLU mask that ignored both).
+    grade_magnitudes = Dict{Int, Float64}()
+    for grade in 0:N
+        gc = [input.components[i] for i in 1:length(input.components)
+              if count_ones(i-1) == grade]
+        grade_magnitudes[grade] = isempty(gc) ? 0.0 : sqrt(sum(abs2, gc))
+    end
+
     for i in 1:length(grad_components)
-        grade = count_ones(i-1)
-        
-        if grade ∉ layer.preserve_grades
-            # Apply ReLU derivative only to non-preserved grades
-            if input.components[i] <= 0
-                grad_components[i] = 0.0
+        current_grade = count_ones(i-1)
+
+        if current_grade ∈ layer.preserve_grades
+            # Forward passes these through unchanged ⇒ derivative 1.
+            continue
+        end
+
+        # coupling_factor identical to forward (depends only on current_grade)
+        coupling_factor = 1.0
+        for (coupled_grade, strength) in layer.grade_coupling
+            if coupled_grade != current_grade && haskey(grade_magnitudes, coupled_grade)
+                coupling_factor += strength * grade_magnitudes[coupled_grade]
             end
         end
+
+        # d(out_i)/d(in_i): coupling_factor on the positive side,
+        # negative_slope·coupling_factor on the negative side.
+        local_deriv = input.components[i] >= 0 ? coupling_factor :
+                                                 layer.negative_slope * coupling_factor
+        grad_components[i] *= local_deriv
     end
-    
+
     return Multivector(N, grad_components)
 end
 
@@ -453,10 +481,12 @@ function geometric_mse_loss(predicted::Multivector{N},
         distance = manifold_distance(manifold, predicted, target)
         loss = 0.5 * distance^2
         
-        # Gradient is proportional to log_predicted(target)
-        grad_components = logarithmic_map(manifold, predicted, target)
+        # Riemannian gradient of 0.5·d(pred,target)² w.r.t. pred is
+        # -log_pred(target) (steepest ASCENT is +log; descent needs the minus).
+        # This matches the Euclidean branch's sign (pred - target ≈ -log_pred(target)).
+        grad_components = -logarithmic_map(manifold, predicted, target)
         grad = Multivector(N, grad_components)
-        
+
         return loss, grad
     else
         # Standard Euclidean MSE

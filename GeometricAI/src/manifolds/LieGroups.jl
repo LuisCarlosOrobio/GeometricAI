@@ -288,9 +288,9 @@ function exp(ξ::se3)
     # Compute rotation part
     R = exp(so3(ω))
     
-    # Compute translation part
-    # V = I + (1-cos(θ))/θ * ω_hat + (θ-sin(θ))/(θ^2) * ω_hat^2
-    V = I + ((1-cos(θ))/θ) * ω_hat + ((θ-sin(θ))/(θ^2)) * (ω_hat * ω_hat)
+    # Compute translation part (left Jacobian, unit-axis skew ω_hat)
+    # V = I + (1-cos θ)/θ * ω_hat + (θ-sin θ)/θ * ω_hat^2
+    V = I + ((1-cos(θ))/θ) * ω_hat + ((θ-sin(θ))/θ) * (ω_hat * ω_hat)
     
     t = V * v
     
@@ -317,16 +317,16 @@ function log(g::SE3)
     ω_normalized = ω / θ
     ω_hat = hat(ω_normalized)
     
-    # Compute V inverse
-    # V^-1 = I - θ/2 * ω_hat + (1 - θ*cot(θ/2))/θ^2 * ω_hat^2
+    # Compute V inverse (inverse left Jacobian, unit-axis skew ω_hat)
+    # V^-1 = I - θ/2 * ω_hat + (1 - (θ/2)cot(θ/2)) * ω_hat^2
     V_inv = I - (θ/2) * ω_hat
-    
+
     if abs(θ) > 1e-6
-        factor = (1 - θ/2 * cot(θ/2)) / (θ^2)
+        factor = 1 - (θ/2) * cot(θ/2)
         V_inv += factor * (ω_hat * ω_hat)
     else
-        # Use Taylor series for small angles
-        V_inv += (1/12) * (ω_hat * ω_hat)
+        # Small-angle Taylor limit of (1 - (θ/2)cot(θ/2)) is θ^2/12
+        V_inv += ((θ^2)/12) * (ω_hat * ω_hat)
     end
     
     v = V_inv * t
@@ -593,12 +593,16 @@ function rotation_from_quaternion(q::AbstractVector)
     # Quaternion components in order [x, y, z, w] where w is the scalar part
     x, y, z, w = q_norm
 
-    # Build rotation matrix directly from quaternion components
-    # We'll use the canonical formula
+    # Build rotation matrix directly from quaternion components.
+    # SMatrix's varargs constructor fills COLUMN-major, so the arguments are
+    # listed column-by-column (col1, col2, col3) to produce the correct R, not Rᵀ.
     R = SMatrix{3,3}(
-        1 - 2*(y^2 + z^2),     2*(x*y - w*z),     2*(x*z + w*y),
-        2*(x*y + w*z),     1 - 2*(x^2 + z^2),     2*(y*z - w*x),
-        2*(x*z - w*y),     2*(y*z + w*x),     1 - 2*(x^2 + y^2)
+        # column 1 = [R11, R21, R31]
+        1 - 2*(y^2 + z^2),     2*(x*y + w*z),         2*(x*z - w*y),
+        # column 2 = [R12, R22, R32]
+        2*(x*y - w*z),         1 - 2*(x^2 + z^2),     2*(y*z + w*x),
+        # column 3 = [R13, R23, R33]
+        2*(x*z + w*y),         2*(y*z - w*x),         1 - 2*(x^2 + y^2)
     )
 
     return SO3(R)

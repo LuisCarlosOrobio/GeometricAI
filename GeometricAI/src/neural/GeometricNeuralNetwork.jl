@@ -47,12 +47,14 @@ function forward(layer::RiemannianBatchNorm, input_batch::Vector{Multivector{N}}
         return input_batch
     end
     
-    # Extract feature matrix from multivectors
+    # Extract feature matrix from the true grade-1 (vector) basis of each multivector.
+    # e_k lives at component 2^(k-1)+1, not the contiguous slot k+1 (the same basis
+    # fix applied to ManifoldLinearLayer — the old [2:nf+1] slice misread e_3 for N≥3).
+    nf = min(layer.num_features, N)
+    gidx = grade1_indices(N)[1:nf]
     feature_matrix = zeros(batch_size, layer.num_features)
     for (i, mv) in enumerate(input_batch)
-        # Use vector components as features
-        vec_components = mv.components[2:min(layer.num_features+1, length(mv.components))]
-        feature_matrix[i, 1:length(vec_components)] = vec_components
+        feature_matrix[i, 1:nf] = mv.components[gidx]
     end
     
     # Compute batch statistics
@@ -73,15 +75,14 @@ function forward(layer::RiemannianBatchNorm, input_batch::Vector{Multivector{N}}
         normalized_features[:, j] = layer.scale[j] .* normalized_features[:, j] .+ layer.shift[j]
     end
     
-    # Convert back to multivectors
+    # Convert back to multivectors, writing to the same grade-1 basis slots.
     result = Vector{Multivector{N}}()
     for i in 1:batch_size
         components = copy(input_batch[i].components)
-        n_update = min(layer.num_features, length(components)-1)
-        components[2:n_update+1] = normalized_features[i, 1:n_update]
+        components[gidx] = normalized_features[i, 1:nf]
         push!(result, Multivector(N, components))
     end
-    
+
     return result
 end
 
@@ -179,9 +180,10 @@ function forward(layer::ManifoldLinearLayer, x::Multivector{N}) where N
         error("Input multivector contains non-finite values")
     end
     
-    # Extract vector components (assuming they represent the main data)
-    available_components = min(N, length(x.components) - 1)
-    input_vec = x.components[2:available_components+1]
+    # Extract the grade-1 (vector) components in the geometric-algebra basis:
+    # e_k lives at component 2^(k-1)+1, not at the contiguous slot k+1. Using the
+    # contiguous slice made e_3 (index 5 for N=3) invisible to the layer.
+    input_vec = x.components[grade1_indices(N)]
     
     # Handle dimension mismatches
     processed_input = handle_dimension_mismatch(input_vec, layer.input_dim, 
@@ -271,12 +273,14 @@ function create_output_multivector(output_vec::Vector{Float64}, output_dim::Int,
     # Preserve scalar part (or set to 1.0 if needed)
     output_components[1] = isfinite(scalar_part) ? scalar_part : 1.0
     
-    # Fill vector components
-    n_fill = min(output_dim, length(output_vec))
-    if n_fill > 0
-        output_components[2:n_fill+1] = output_vec[1:n_fill]
+    # Place results on the grade-1 (vector) basis of the output space, matching
+    # the input-side extraction (grade1_indices), so the round-trip is consistent.
+    idx = grade1_indices(output_dim)
+    n_fill = min(length(idx), length(output_vec))
+    for k in 1:n_fill
+        output_components[idx[k]] = output_vec[k]
     end
-    
+
     return output_components
 end
 
@@ -603,50 +607,22 @@ function forward(layer::ParallelTransportLayer, tangent_vector::Multivector{N}) 
     end
 end
 
-# Schild's ladder method for parallel transport (more stable than exact methods)
+# NOTE (P2-6): the former schild_ladder_transport / pole_ladder_transport here were
+# the same garbled ladders removed from GeometricManifolds.jl in P2-3 (wrong
+# parallelogram; missing sign). They now delegate to the correct connection-based
+# parallel transport (integrating DV/dt = −Γⁱⱼₖ Vʲ ẋᵏ) so they no longer misreport.
 function schild_ladder_transport(manifold::StatisticalManifold{N},
                                 start_point::Multivector{N},
                                 end_point::Multivector{N},
                                 tangent_vector::Multivector{N}) where N
-    try
-        # Step 1: Compute midpoint of geodesic
-        midpoint = geodesic(manifold, start_point, end_point, 0.5)
-        
-        # Step 2: Transport to midpoint and back
-        temp_endpoint = exponential_map(manifold, start_point, tangent_vector)
-        temp_midpoint = geodesic(manifold, start_point, temp_endpoint, 0.5)
-        
-        # Step 3: Complete the ladder
-        result_components = logarithmic_map(manifold, end_point, 
-                                          geodesic(manifold, midpoint, temp_midpoint, 2.0))
-        
-        return Multivector(N, result_components)
-        
-    catch e
-        @warn "Schild's ladder transport failed: $e"
-        return tangent_vector
-    end
+    return parallel_transport(manifold, start_point, end_point, tangent_vector; method=:connection)
 end
 
-# Pole ladder method (alternative transport method)
 function pole_ladder_transport(manifold::StatisticalManifold{N},
                               start_point::Multivector{N},
                               end_point::Multivector{N},
                               tangent_vector::Multivector{N}) where N
-    try
-        # Simplified pole ladder implementation
-        # Step 1: Find auxiliary point
-        aux_point = exponential_map(manifold, start_point, tangent_vector)
-        
-        # Step 2: Use geodesic parallel transport
-        result_components = logarithmic_map(manifold, end_point, aux_point)
-        
-        return Multivector(N, result_components)
-        
-    catch e
-        @warn "Pole ladder transport failed: $e"
-        return tangent_vector
-    end
+    return parallel_transport(manifold, start_point, end_point, tangent_vector; method=:connection)
 end
 
 # ENHANCED: Manifold-aware dropout with geometric understanding

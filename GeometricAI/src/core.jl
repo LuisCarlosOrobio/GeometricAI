@@ -451,8 +451,13 @@ function conjugate(mv::Multivector{N}) where N
     return grade_involution(reverse(mv))
 end
 
+# Component indices (1-based) of the grade-1 basis vectors e_1..e_N.
+# e_k lives at component index 2^(k-1)+1 — the same convention as `vector`.
+# Use this instead of the contiguous slice 2:N+1, which misplaces e_k for k≥3.
+grade1_indices(N::Int) = [2^(k-1) + 1 for k in 1:N]
+
 # Export the main types and functions
-export Multivector, scalar, vector
+export Multivector, scalar, vector, grade1_indices
 export geometric_product, wedge_product, inner_product, left_contraction, right_contraction
 export reverse, grade, magnitude, magnitude_squared, normalize_multivector
 export conjugate, grade_involution, isapprox_multivector

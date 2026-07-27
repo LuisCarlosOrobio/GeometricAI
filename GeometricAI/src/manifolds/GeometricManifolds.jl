@@ -369,35 +369,17 @@ function geodesic(manifold::StatisticalManifold{N},
     end
 
     try
-        # Initial position and velocity
-        coords_start = manifold.chart_map(p1)
-        coords_end = manifold.chart_map(p2)
+        # The geodesic from p1 reaching p2 at t=1 is  γ(t) = exp_{p1}(t · log_{p1}(p2)).
+        # This is the correct two-point geodesic (boundary-value solution), unlike the
+        # previous version whose initial velocity was the naive Euclidean coordinate
+        # difference (wrong on any curved manifold). It reuses the correct
+        # geodesic-shooting exp and the log map, so it stays consistent with them.
+        log_components = logarithmic_map(manifold, p1, p2)   # tangent at p1 (2^N comps)
+        scaled_tangent = Multivector(N, t .* log_components)
+        return exponential_map(manifold, p1, scaled_tangent)
 
-        # Ensure proper dimensions
-        dim = manifold.dimension
-        if length(coords_start) < dim
-            coords_start = vcat(coords_start, zeros(dim - length(coords_start)))
-        end
-        if length(coords_end) < dim
-            coords_end = vcat(coords_end, zeros(dim - length(coords_end)))
-        end
-
-        # Initial velocity from logarithmic map
-        v0 = (coords_end - coords_start)  # Simplified initial velocity
-
-        # Use adaptive RK integration if requested
-        if adaptive
-            result_coords = integrate_geodesic_adaptive(manifold, coords_start, v0, t, rtol, atol)
-        else
-            result_coords = integrate_geodesic_fixed(manifold, coords_start, v0, t)
-        end
-
-        # Convert back to multivector
-        return manifold.inverse_chart_map(result_coords)
-        
     catch e
         @warn "Geodesic computation failed: $e, using linear interpolation"
-        # Fallback to linear interpolation in component space
         return linear_interpolation_fallback(p1, p2, t)
     end
 end
@@ -563,23 +545,21 @@ function exponential_map_retraction(manifold::StatisticalManifold{N},
                                    base_point::Multivector{N},
                                    tangent_vector::Multivector{N}) where N
 
-    # Move along tangent direction
+    # First-order retraction in the manifold's affine chart: move the
+    # coordinate (grade ≥ 1) part by the tangent vector, and keep the scalar
+    # part fixed at the chart normalization (1.0), matching inverse_chart_map
+    # and how logarithmic_map / manifold_distance read coordinates.
     linear_step = base_point + tangent_vector
-    
-    # Ensure the result stays on the manifold by normalizing
     components = copy(linear_step.components)
-    
-    # Normalize to maintain unit norm constraint
-    norm_val = norm(components)
-    if norm_val > 0
-        components[1] = 1.0  # Set scalar part
-        remaining_norm = norm(components[2:end])
-        if remaining_norm > 0
-            scale_factor = sqrt(max(1.0 - components[1]^2, 0.0)) / remaining_norm
-            components[2:end] *= scale_factor
-        end
+
+    if all(isfinite, components)
+        components[1] = 1.0  # affine-chart normalization (scalar part == 1)
+    else
+        # Degenerate step: fall back to the base point unchanged.
+        components = copy(base_point.components)
+        components[1] = 1.0
     end
-    
+
     return Multivector(N, components)
 end
 
@@ -712,16 +692,14 @@ function parallel_transport(manifold::StatisticalManifold{N},
                             num_steps::Int=50) where N
 
     try
-        if method == :connection
-            return parallel_transport_connection(manifold, start_point, end_point, vector, num_steps)
-        elseif method == :schild_ladder
-            return parallel_transport_schild_ladder(manifold, start_point, end_point, vector)
-        elseif method == :pole_ladder
-            return parallel_transport_pole_ladder(manifold, start_point, end_point, vector)
-        else
-            return parallel_transport_connection(manifold, start_point, end_point, vector, num_steps)
+        # Only the connection-based method (integrating DV/dt = −Γⁱⱼₖ Vʲ ẋᵏ) is used.
+        # The former :schild_ladder / :pole_ladder implementations were mathematically
+        # garbled (wrong parallelogram; missing sign) and have been removed; those
+        # symbols now route to the correct connection transport rather than lie.
+        if method != :connection
+            @debug "parallel_transport: method $method routed to :connection (ladders removed)"
         end
-
+        return parallel_transport_connection(manifold, start_point, end_point, vector, num_steps)
     catch e
         @warn "Parallel transport failed: $e, returning original vector"
         return vector
@@ -804,118 +782,101 @@ function parallel_transport_connection(manifold::StatisticalManifold{N},
     return Multivector(N, transported_components)
 end
 
-# Schild's ladder parallel transport (more robust)
-function parallel_transport_schild_ladder(manifold::StatisticalManifold{N},
-                                         start_point::Multivector{N},
-                                         end_point::Multivector{N},
-                                         vector::Multivector{N}) where N
-
-    try
-        # Step 1: Compute midpoint of geodesic from start to end
-        midpoint = geodesic(manifold, start_point, end_point, 0.5)
-
-        # Step 2: Follow vector to get auxiliary point
-        aux_point = exponential_map(manifold, start_point, vector)
-
-        # Step 3: Compute midpoint of geodesic from start to aux
-        aux_midpoint = geodesic(manifold, start_point, aux_point, 0.5)
-
-        # Step 4: Complete the parallelogram
-        final_aux = geodesic(manifold, midpoint, aux_midpoint, 2.0)
-
-        # Step 5: Compute the transported vector
-        result_components = logarithmic_map(manifold, end_point, final_aux)
-
-        return Multivector(N, result_components)
-
-    catch e
-        @warn "Schild's ladder failed: $e"
-        return vector
-    end
-end
-
-# Pole ladder parallel transport (alternative robust method)
-function parallel_transport_pole_ladder(manifold::StatisticalManifold{N},
-                                       start_point::Multivector{N},
-                                       end_point::Multivector{N},
-                                       vector::Multivector{N}) where N
-
-    try
-        # Step 1: Follow vector from start point
-        aux_point = exponential_map(manifold, start_point, vector)
-
-        # Step 2: Use reflection through midpoint
-        midpoint = geodesic(manifold, start_point, end_point, 0.5)
-
-        # Step 3: Reflect aux_point through midpoint
-        to_aux = logarithmic_map(manifold, midpoint, aux_point)
-        reflected_aux = exponential_map(manifold, midpoint, -1.0 * Multivector(N, to_aux))
-
-        # Step 4: Transport from reflected point to end
-        result_components = logarithmic_map(manifold, end_point, reflected_aux)
-
-        return Multivector(N, result_components)
-
-    catch e
-        @warn "Pole ladder failed: $e"
-        return vector
-    end
-end
+# NOTE: the former parallel_transport_schild_ladder and parallel_transport_pole_ladder
+# were removed in P2-3 — both were mathematically garbled (Schild used the wrong
+# parallelogram and gave the wrong flat-space limit; pole ladder dropped the required
+# overall sign). Parallel transport now uses the connection integrator exclusively
+# (parallel_transport, above). A correct ladder can be reintroduced later if needed.
 
 # Distance calculation using manifold structure
 function manifold_distance(manifold::StatisticalManifold{N},
                           p1::Multivector{N},
                           p2::Multivector{N}) where N
     try
-        # Use Riemannian distance
+        # Riemannian geodesic distance = ‖log_{p1}(p2)‖_{g(p1)} = sqrt(vᵀ G(p1) v),
+        # where v is the log-map tangent in chart coordinates. The previous version
+        # used the plain Euclidean norm sqrt(vᵀv), ignoring the metric — only correct
+        # when G ≡ I. This weights by the actual metric at the base point.
         log_vec = logarithmic_map(manifold, p1, p2)
-        return sqrt(sum(abs2, log_vec))
+        dim = manifold.dimension
+        v = manifold.chart_map(Multivector(N, log_vec))
+        if length(v) < dim
+            v = vcat(v, zeros(dim - length(v)))
+        else
+            v = v[1:dim]
+        end
+        G = ensure_proper_metric_size(manifold.metric_function(p1), dim)
+        q = dot(v, G * v)
+        return sqrt(max(q, 0.0))
     catch e
         @warn "Manifold distance computation failed: $e, using Euclidean distance"
         return sqrt(sum(abs2, p1.components - p2.components))
     end
 end
 
-# Sectional curvature computation
+# Christoffel 3-tensor Γ^k_{ij} at arbitrary chart coordinates (via the point map).
+function christoffel_at_coords(manifold::StatisticalManifold{N}, coords::Vector{Float64}) where N
+    return compute_christoffel_symbols(manifold, manifold.inverse_chart_map(coords))
+end
+
+# Sectional curvature K(u,v) = ⟨R(u,v)v, u⟩ / (g(u,u)g(v,v) − g(u,v)²).
+# The Riemann tensor is built from the Christoffel symbols and their coordinate
+# derivatives (central finite differences), so this is a genuine curvature — the
+# previous version computed the denominator then unconditionally returned 0.0.
 function sectional_curvature(manifold::StatisticalManifold{N},
                             point::Multivector{N},
                             u::Multivector{N},
                             v::Multivector{N}) where N
-
     try
-        # K(u,v) = R(u,v,v,u) / (g(u,u)g(v,v) - g(u,v)²)
-        
-        # Extract coordinate representations
-        u_coords = manifold.chart_map(u)[1:min(manifold.dimension, length(manifold.chart_map(u)))]
-        v_coords = manifold.chart_map(v)[1:min(manifold.dimension, length(manifold.chart_map(v)))]
-        
-        # Get metric tensor
-        metric = manifold.metric_function(point)
         dim = manifold.dimension
-        metric = ensure_proper_metric_size(metric, dim)
-        
-        # Ensure coordinate vectors have proper length
-        if length(u_coords) < dim
-            u_coords = vcat(u_coords, zeros(dim - length(u_coords)))
+        pad(x) = length(x) < dim ? vcat(x, zeros(dim - length(x))) : x[1:dim]
+        u_c = pad(manifold.chart_map(u))
+        v_c = pad(manifold.chart_map(v))
+        coords = pad(manifold.chart_map(point))
+        G = ensure_proper_metric_size(manifold.metric_function(point), dim)
+
+        guu = dot(u_c, G * u_c); gvv = dot(v_c, G * v_c); guv = dot(u_c, G * v_c)
+        denom = guu * gvv - guv^2
+        abs(denom) < 1e-12 && return 0.0
+
+        # Christoffel field and its coordinate derivatives ∂_m Γ^i_{jk}.
+        h = get(manifold.numerical_params, :curvature_h, 1e-3)
+        Γ = christoffel_at_coords(manifold, coords)
+        dΓ = zeros(dim, dim, dim, dim)   # dΓ[m,i,j,k] = ∂_m Γ^i_{jk}
+        for m in 1:dim
+            cp = copy(coords); cp[m] += h
+            cm = copy(coords); cm[m] -= h
+            Γp = christoffel_at_coords(manifold, cp)
+            Γm = christoffel_at_coords(manifold, cm)
+            @inbounds for i in 1:dim, j in 1:dim, k in 1:dim
+                dΓ[m, i, j, k] = (Γp[i, j, k] - Γm[i, j, k]) / (2h)
+            end
         end
-        if length(v_coords) < dim
-            v_coords = vcat(v_coords, zeros(dim - length(v_coords)))
+
+        # Riemann (1,3): R^i_{jkl} = ∂_k Γ^i_{lj} − ∂_l Γ^i_{kj}
+        #                         + Σ_p (Γ^i_{kp} Γ^p_{lj} − Γ^i_{lp} Γ^p_{kj})
+        Riem = zeros(dim, dim, dim, dim)
+        @inbounds for i in 1:dim, j in 1:dim, k in 1:dim, l in 1:dim
+            s = dΓ[k, i, l, j] - dΓ[l, i, k, j]
+            for p in 1:dim
+                s += Γ[i, k, p] * Γ[p, l, j] - Γ[i, l, p] * Γ[p, k, j]
+            end
+            Riem[i, j, k, l] = s
         end
-        
-        # Compute metric products
-        guu = u_coords' * metric * u_coords
-        gvv = v_coords' * metric * v_coords
-        guv = u_coords' * metric * v_coords
-        
-        denominator = guu * gvv - guv^2
-        
-        if abs(denominator) < 1e-12
-            return 0.0  # Degenerate case
+
+        # (R(u,v)v)^i = Σ R^i_{jkl} v^j u^k v^l ; numerator = g(R(u,v)v, u).
+        num = 0.0
+        @inbounds for i in 1:dim
+            Rv_i = 0.0
+            for j in 1:dim, k in 1:dim, l in 1:dim
+                Rv_i += Riem[i, j, k, l] * v_c[j] * u_c[k] * v_c[l]
+            end
+            for m in 1:dim
+                num += G[m, i] * Rv_i * u_c[m]
+            end
         end
-        
-        # Simplified curvature computation (would need full Riemann tensor for exact)
-        return 0.0  # Placeholder - full implementation would require Riemann tensor
-        
+
+        return num / denom
     catch e
         @warn "Sectional curvature computation failed: $e"
         return 0.0
@@ -1057,15 +1018,14 @@ function compute_fisher_categorical(points::Vector{Multivector{N}}, regularizati
             prob_params[i, :] = exp_comps ./ sum(exp_comps)
         end
 
-        # Fisher information for categorical: F_ij = δᵢⱼ/pᵢ - 1/pⱼ
+        # Fisher information for a categorical distribution is the symmetric
+        # PD matrix diag(1/pᵢ) (the metric induced by the multinomial on the
+        # simplex). The previous F_ij = -1/pⱼ (i≠j) was non-symmetric and not a
+        # valid information matrix.
         mean_probs = vec(mean(prob_params, dims=1))
-        
-        for i in 1:param_dim, j in 1:param_dim
-            if i == j
-                fisher[i, j] = 1.0 / max(mean_probs[i], regularization)
-            else
-                fisher[i, j] = -1.0 / max(mean_probs[j], regularization)
-            end
+
+        for i in 1:param_dim
+            fisher[i, i] = 1.0 / max(mean_probs[i], regularization)
         end
 
     catch e

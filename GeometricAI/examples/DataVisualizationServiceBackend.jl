@@ -18,6 +18,8 @@ using UUIDs
 # Import from GeometricAI library
 using GeometricAI
 using GeometricAI.GeometricManifolds
+using GeometricAI.ManifoldLearning
+using GeometricAI.RiemannianOptimization
 using GeometricAI.GeometricNeuralNetwork
 using GeometricAI.GeometricVisualization
 using GeometricAI.LieGroups
@@ -2324,8 +2326,11 @@ function validate_ga_meshes_for_export(meshes::Vector{Dict{String, Any}})
                 end
             end
             
-            # Create triangulation if no indices
-            if isempty(flat_indices) && length(validated_vertices) >= 3
+            # Create fan triangulation only for TRIANGLE-topology meshes with no
+            # indices. Point clouds and line-strips keep empty indices (their topology
+            # drives rendering: GL_POINTS / GL_LINE_STRIP over the vertex order).
+            topology = get(mesh, "topology", "triangles")
+            if topology == "triangles" && isempty(flat_indices) && length(validated_vertices) >= 3
                 for i in 2:(length(validated_vertices)-1)
                     push!(flat_indices, UInt16(0), UInt16(i-1), UInt16(i))
                 end
@@ -2363,7 +2368,8 @@ function validate_ga_meshes_for_export(meshes::Vector{Dict{String, Any}})
                 "colors" => validated_colors,
                 "label" => label,
                 "metadata" => get(mesh, "metadata", Dict{String, Any}()),
-                "type" => get(mesh, "type", "ga_mesh")
+                "type" => get(mesh, "type", "ga_mesh"),
+                "topology" => get(mesh, "topology", "triangles"),   # carried to the writer
             )
             
             push!(validated_meshes, validated_mesh)
@@ -2558,83 +2564,67 @@ end
 # =====================================================
 
 function process_hyperplane_cut_gesture!(state::UnifiedMLState, gesture::VRGesture)
-    log_debug("Processing advanced geometric hyperplane cut with proper GA", "GEOMETRIC")
-    
+    log_debug("Processing hyperplane cut (non-destructive, real classifier)", "GEOMETRIC")
+
     if isempty(state.curve_points)
         return false
     end
-    
+
     try
-        # Convert gesture to cutting bivector using PROPER geometric algebra
+        # Gesture -> cutting bivector using genuine geometric algebra
         cutting_bivector = gesture_to_pure_ga_multivector(gesture)
-        
-        # Log the bivector for debugging
-        log_debug("Cutting bivector components: $(cutting_bivector.components)", "GEOMETRIC")
-        
-        # DRAMATIC reflection strength - 10x stronger as requested
-        reflection_strength = clamp(gesture.magnitude * 1.0, 0.1, 5.0)
-        
-        # Apply STRONG geometric reflection to all data points
-        transformed_points = Multivector{3}[]
-        successful_transformations = 0
-        
-        for (i, point) in enumerate(state.curve_points)
-            try
-                # Apply STRONG geometric reflection with high strength
-                transformed_point = apply_pure_ga_reflection(point, cutting_bivector, 0.8)
-                push!(transformed_points, transformed_point)
-                successful_transformations += 1
-            catch e
-                log_debug("Reflection failed for point $i: $e", "GEOMETRIC")
-                push!(transformed_points, point)  # Keep original on failure
-            end
-        end
-        
-        # Update the data points - THE MANIFOLD HAS EVOLVED using proper GA
-        state.curve_points = transformed_points
-        
-        # Extract hyperplane normal from bivector using dual relationship
+
+        # Hyperplane normal recovered from the bivector's dual (correct GA):
+        # B = b1·e23 + b2·e31 + b3·e12  <->  normal = b1·e1 + b2·e2 + b3·e3
         normal_vector = if norm(cutting_bivector.components[6:8]) > 1e-10
-   	    normalize([cutting_bivector.components[7],   # e23 → x
-              cutting_bivector.components[8],   # e31 → y
-              cutting_bivector.components[6]])  # e12 → z
-	else
-    	    [0.0, 0.0, 1.0]  # Default normal
-        end        
- 
-        # Create hyperplane record BEFORE calling enhancement functions
+            normalize([cutting_bivector.components[7],   # e23 -> x
+                       cutting_bivector.components[8],   # e31 -> y
+                       cutting_bivector.components[6]])  # e12 -> z
+        else
+            [0.0, 0.0, 1.0]
+        end
+        position = Vector{Float64}(gesture.position)
+        offset = -dot(normal_vector, position)
+
         hyperplane = Dict{String, Any}(
             "id" => gesture.id,
             "cutting_bivector" => cutting_bivector,
-	    "normal" => normal_vector,
-            "position" => gesture.position,
-	    "offset" => -dot(normal_vector, gesture.position),
+            "normal" => normal_vector,
+            "position" => position,
+            "offset" => offset,
             "geometric_type" => "rotor_reflection",
-            "reflection_strength" => reflection_strength,
-            "successful_transformations" => successful_transformations,
-            "total_points" => length(transformed_points),
-            "thickness" => 0.05
+            "thickness" => 0.05,
         )
 
-	log_debug("Hyperplane keys before dramatic separation: $(keys(hyperplane))", "DEBUG")
-	log_debug("Normal vector value: $(hyperplane["normal"])", "DEBUG")        
-        # Apply DRAMATIC enhancements with hyperplane now in scope
-        apply_dramatic_hyperplane_separation!(state, hyperplane)  # Dramatic 0.5 unit separation
-        apply_morphing_animation!(state, gesture)               # Add dramatic morphing animation
-        
-        # Store hyperplane after all processing
+        # The plane IS a linear classifier: measure its REAL accuracy vs labels.
+        # NOTE: the data points are NOT moved — only the decision boundary is placed.
+        separation = analyze_hyperplane_separation(state, hyperplane)
+        hyperplane["separation_quality"] = separation
+        hyperplane["accuracy"] = get(separation, "accuracy", 0.0)
+        state.accuracy = hyperplane["accuracy"]
+
         push!(state.hyperplanes, hyperplane)
-        
-        # Regenerate meshes from dramatically transformed data with DRAMATIC labeling
-        regenerate_data_meshes_with_dramatic_labels!(state)
-        
-        log_debug("Applied enhanced separation - data should now be visibly split", "GEOMETRIC")
-        log_debug("Advanced GA hyperplane cut applied: $successful_transformations/$(length(transformed_points)) points transformed", "GEOMETRIC")
-        
+        if length(state.hyperplanes) > MAX_HYPERPLANES
+            popfirst!(state.hyperplanes)
+        end
+
+        # Render: class-colored data + decision-boundary plane + geodesic boundary curve.
+        build_class_data_meshes!(state)
+        state.algorithm_meshes = filter(
+            m -> !(get(get(m, "metadata", Dict{String,Any}()), "type", "") in
+                   ("hyperplane", "geodesic_boundary")),
+            state.algorithm_meshes)
+        push!(state.algorithm_meshes, generate_hyperplane_mesh(hyperplane))
+        geo = build_geodesic_boundary_mesh!(state)
+        geo !== nothing && push!(state.algorithm_meshes, geo)
+        state.visualization_mode = "combined"   # show data + boundary together
+
+        log_debug("Hyperplane cut: accuracy=$(round(hyperplane["accuracy"], digits=3)) vs labels " *
+                  "(supervised=$(get(separation, "supervised", false)))", "GEOMETRIC")
         return true
-         
+
     catch e
-        log_error("Error in advanced geometric hyperplane cutting", e)
+        log_error("Error in hyperplane cut", e)
         return false
     end
 end
@@ -2719,71 +2709,76 @@ end
 """
 Analyze how well a hyperplane separates the data points
 """
+# Accuracy of the hand-placed hyperplane as a binary linear classifier vs the real
+# labels. The plane normal's orientation is arbitrary, so we take the better of the
+# two sign assignments. Returns accuracy in [0,1], or nothing if labels unavailable.
+function hyperplane_label_accuracy(points::Vector{Multivector{3}}, labels::Vector{Int},
+                                   normal::Vector{Float64}, offset::Float64)
+    (isempty(points) || isempty(labels) || length(points) != length(labels)) && return nothing
+    gi = grade1_indices(3)
+    sides = Vector{Int}(undef, length(points))
+    for (i, p) in enumerate(points)
+        x = [p.components[gi[1]], p.components[gi[2]], p.components[gi[3]]]
+        sides[i] = (dot(normal, x) + offset) >= 0 ? 1 : 2
+    end
+    accA = mean(sides .== labels)
+    accB = mean((3 .- sides) .== labels)   # swap class 1<->2 (normal orientation)
+    return max(accA, accB)
+end
+
 function analyze_hyperplane_separation(state::UnifiedMLState, hyperplane::Dict{String, Any})
     analysis = Dict{String, Any}()
-    
     try
-        plane_normal = hyperplane["normal"]
-        plane_position = hyperplane["position"]
-        
-        # Classify each data point relative to the hyperplane
-        positive_side = Int[]
-        negative_side = Int[]
-        on_plane = Int[]
-        
+        plane_normal = Vector{Float64}(hyperplane["normal"])
+        plane_position = Vector{Float64}(hyperplane["position"])
+        offset = get(hyperplane, "offset", -dot(plane_normal, plane_position))
+
+        # Classify the PRISTINE ground-truth points (never the displaced display copy)
+        points = get(state.csv_metadata, "ground_truth_points", state.curve_points)
+        labels = get(state.csv_metadata, "ground_truth_labels", state.labels)
+
+        gi = grade1_indices(3)
         tolerance = get(hyperplane, "thickness", 0.05) / 2
-        
-        for (i, point) in enumerate(state.curve_points)
-            if length(point.components) >= 4
-                point_pos = [point.components[2], point.components[3], point.components[4]]
-                
-                # Calculate signed distance to plane
-                signed_distance = dot(plane_normal, point_pos - plane_position)
-                
-                if abs(signed_distance) <= tolerance
-                    push!(on_plane, i)
-                elseif signed_distance > 0
-                    push!(positive_side, i)
-                else
-                    push!(negative_side, i)
-                end
+        positive_side = Int[]; negative_side = Int[]; on_plane = Int[]
+        for (i, point) in enumerate(points)
+            x = [point.components[gi[1]], point.components[gi[2]], point.components[gi[3]]]
+            d = dot(plane_normal, x) + offset
+            if abs(d) <= tolerance
+                push!(on_plane, i)
+            elseif d > 0
+                push!(positive_side, i)
+            else
+                push!(negative_side, i)
             end
         end
-        
-        # Calculate separation metrics
-        total_points = length(state.curve_points)
+        total = max(length(points), 1)
         analysis["positive_count"] = length(positive_side)
         analysis["negative_count"] = length(negative_side)
         analysis["on_plane_count"] = length(on_plane)
-        analysis["positive_ratio"] = length(positive_side) / total_points
-        analysis["negative_ratio"] = length(negative_side) / total_points
-        
-        # Calculate separation quality score
-        balance = min(length(positive_side), length(negative_side)) / max(length(positive_side), length(negative_side), 1)
-        clarity = (length(positive_side) + length(negative_side)) / total_points
-        analysis["separation_score"] = balance * clarity
-        
-        # Assess quality categories
-        if analysis["separation_score"] > 0.8
-            analysis["quality"] = "excellent"
-        elseif analysis["separation_score"] > 0.6
-            analysis["quality"] = "good"
-        elseif analysis["separation_score"] > 0.4
-            analysis["quality"] = "fair"
-        else
-            analysis["quality"] = "poor"
-        end
-        
-        # Store point classifications for future use
         analysis["positive_indices"] = positive_side
         analysis["negative_indices"] = negative_side
-        analysis["on_plane_indices"] = on_plane
-        
+
+        # REAL classifier accuracy vs labels — the honest quality metric.
+        acc = hyperplane_label_accuracy(points, labels, plane_normal, offset)
+        if acc === nothing
+            # Unsupervised fallback: balance × clarity (no labels available)
+            balance = min(length(positive_side), length(negative_side)) /
+                      max(length(positive_side), length(negative_side), 1)
+            clarity = (length(positive_side) + length(negative_side)) / total
+            acc = balance * clarity
+            analysis["supervised"] = false
+        else
+            analysis["supervised"] = true
+        end
+        analysis["accuracy"] = acc
+        analysis["separation_score"] = acc   # downstream code reads separation_score
+
+        analysis["quality"] = acc > 0.9 ? "excellent" : acc > 0.75 ? "good" :
+                              acc > 0.6 ? "fair" : "poor"
         return analysis
-        
     catch e
         log_error("Error analyzing hyperplane separation", e)
-        return Dict("separation_score" => 0.0, "quality" => "error")
+        return Dict{String, Any}("separation_score" => 0.0, "accuracy" => 0.0, "quality" => "error")
     end
 end
 
@@ -2869,7 +2864,7 @@ function generate_hyperplane_mesh(hyperplane::Dict{String, Any})
             "vertices" => vertices,
             "indices" => indices,
             "color" => plane_color,
-	    "label" => "DRAMATICALLY_CUT_Data_$(length(state.hyperplanes))",
+            "label" => "Decision_Boundary_$(get(hyperplane, "id", "plane"))",
             "metadata" => Dict{String, Any}(
                 "type" => "hyperplane",
                 "gesture_id" => hyperplane["id"],
@@ -3862,51 +3857,158 @@ end
 """
 Process training gesture - starts iterative geometric evolution
 """
-function process_training_gesture!(state::UnifiedMLState, gesture::VRGesture)
-    log_debug("Processing DRAMATIC training with real-time evolution", "TRAINING")
-    
-    if isempty(state.curve_points)
+# Train a GENUINELY geometric classifier (GeometricProductLayer: y = Σ Lₖ⊗x⊗Rₖ + b,
+# using the geometric product so all grades participate) on the PRISTINE labels,
+# with a real train/test split and a real held-out accuracy. Binary MVP: class 1
+# vs rest, encoded as ±1 in the output scalar; predicted class = sign of output.
+# Riemannian refinement of the hand-placed hyperplane: the unit normal lives on the
+# sphere S², so refine it there (genuine manifold optimization) against the real
+# labels, seeded from the gesture-placed normal. This is "build then train" made
+# literally Riemannian — the plane you sculpted is improved on the manifold it lives on.
+function riemannian_refine_hyperplane!(state::UnifiedMLState)
+    isempty(state.hyperplanes) && return nothing
+    pts    = get(state.csv_metadata, "ground_truth_points", state.curve_points)
+    labels = get(state.csv_metadata, "ground_truth_labels", state.labels)
+    (isempty(pts) || isempty(labels) || length(pts) != length(labels)) && return nothing
+
+    gi = grade1_indices(3)
+    X = reduce(vcat, [reshape(Float64[p.components[gi[1]], p.components[gi[2]], p.components[gi[3]]], 1, 3) for p in pts])
+    pos_class = sort(unique(labels))[1]
+    y = Float64[labels[i] == pos_class ? 1.0 : -1.0 for i in eachindex(labels)]
+
+    hp = state.hyperplanes[end]
+    n0 = Vector{Float64}(hp["normal"]); b0 = Float64(get(hp, "offset", 0.0))
+    acc_before = hyperplane_label_accuracy(pts, labels, n0, b0)
+
+    n, b, _ = RiemannianOptimization.optimize_hyperplane_normal(X, y, n0, b0; lr=0.1, epochs=300)
+    # best offset for the refined direction (a linear classifier's threshold)
+    proj = X * n
+    best_b = b; best_acc = hyperplane_label_accuracy(pts, labels, n, b)
+    for c in sort(proj)
+        a = hyperplane_label_accuracy(pts, labels, n, -c)
+        a !== nothing && a > best_acc && (best_acc = a; best_b = -c)
+    end
+
+    # Keep the refinement only if it genuinely improves accuracy vs the hand placement.
+    if best_acc !== nothing && (acc_before === nothing || best_acc >= acc_before)
+        hp["normal"] = n; hp["offset"] = best_b; hp["accuracy"] = best_acc
+        hp["separation_quality"] = analyze_hyperplane_separation(state, hp)
+    end
+    return (before=acc_before, after=best_acc)
+end
+
+function train_geometric_classifier!(state::UnifiedMLState; epochs::Int = 300, seed::Int = 1)
+    GPC = GeometricAI.GeometricClifford
+    pts    = get(state.csv_metadata, "ground_truth_points", state.curve_points)
+    labels = get(state.csv_metadata, "ground_truth_labels", state.labels)
+    if isempty(pts) || isempty(labels) || length(pts) != length(labels)
+        log_debug("No labeled data available for training", "TRAINING")
         return false
     end
-    
+
+    classes = sort(unique(labels))
+    pos_class = classes[1]                       # class 1 vs rest (one-vs-rest for K>2)
+    ys = Float64[labels[i] == pos_class ? 1.0 : -1.0 for i in eachindex(labels)]
+
+    # Deterministic train/test split
+    Random.seed!(seed)
+    n = length(pts)
+    perm = Random.shuffle(collect(1:n))
+    ntest = max(1, round(Int, 0.3 * n))
+    test_idx  = perm[1:ntest]
+    train_idx = perm[ntest+1:end]
+    isempty(train_idx) && return false
+
+    mk_target(y) = Multivector(3, Float64[y, 0, 0, 0, 0, 0, 0, 0])
+    train_x = Multivector{3}[pts[i] for i in train_idx]
+    train_y = Multivector{3}[mk_target(ys[i]) for i in train_idx]
+
+    layer  = GPC.GeometricProductLayer(3, 2; seed = seed)
+    losses = GPC.fit!(layer, train_x, train_y, epochs; lr = 0.03)
+
+    predict_sign(x) = GPC.forward(layer, x).components[1] >= 0 ? 1.0 : -1.0
+    acc(idx) = isempty(idx) ? 0.0 : mean(predict_sign(pts[i]) == ys[i] for i in idx)
+    train_acc = acc(train_idx)
+    test_acc  = acc(test_idx)
+
+    hand_acc = isempty(state.hyperplanes) ? nothing :
+               get(state.hyperplanes[end], "accuracy", nothing)
+
+    # Riemannian refinement of the sculpted hyperplane on S² (build-then-train).
+    refine = riemannian_refine_hyperplane!(state)
+    refined_acc = (refine === nothing) ? nothing : refine.after
+
+    state.is_trained = true
+    state.accuracy   = test_acc
+    state.training_metrics = Dict{String, Any}(
+        "train_accuracy"       => train_acc,
+        "test_accuracy"        => test_acc,
+        "final_loss"           => isempty(losses) ? NaN : losses[end],
+        "epochs"               => epochs,
+        "n_train"              => length(train_idx),
+        "n_test"               => length(test_idx),
+        "hand_plane_accuracy"  => hand_acc,          # before refinement
+        "refined_plane_accuracy"=> refined_acc,      # after Riemannian S² refinement
+        "model"                => "GeometricProductLayer(K=2) + Riemannian S² hyperplane",
+    )
+
+    pos_name = pos_class <= length(state.class_names) ? state.class_names[pos_class] : string(pos_class)
+    state.csv_metadata["trained_layer"] = Dict{String, Any}(
+        "L" => [copy(v) for v in layer.L],
+        "R" => [copy(v) for v in layer.R],
+        "bias" => copy(layer.bias),
+        "class_pos" => pos_name,
+    )
+    log_debug("Trained geometric classifier: train_acc=$(round(train_acc,digits=3)) " *
+              "test_acc=$(round(test_acc,digits=3)) (hand-plane=$(hand_acc))", "TRAINING")
+    return true
+end
+
+# Emit RUNNABLE Julia that reconstructs the trained GeometricProductLayer with its
+# actual weights and classifies a 3D point. Real serialization, not a template.
+function generate_trained_model_code(state::UnifiedMLState)
+    tl = get(state.csv_metadata, "trained_layer", nothing)
+    tl === nothing && return "# No trained model yet — make a training gesture first.\n"
+    L = tl["L"]; R = tl["R"]; b = tl["bias"]
+    m = state.training_metrics
+    io = IOBuffer()
+    println(io, "# Auto-generated geometric classifier (built in VR, trained on your data)")
+    println(io, "# Held-out test accuracy: $(round(get(m,"test_accuracy",0.0),digits=3)) " *
+                "on $(get(m,"n_test",0)) points")
+    println(io, "using GeometricAI")
+    println(io, "const GPC = GeometricAI.GeometricClifford")
+    println(io, "")
+    println(io, "layer = GPC.GeometricProductLayer(3, $(length(L)))")
+    for k in 1:length(L)
+        println(io, "layer.L[$k] .= $(repr(L[k]))")
+        println(io, "layer.R[$k] .= $(repr(R[k]))")
+    end
+    println(io, "layer.bias .= $(repr(b))")
+    println(io, "")
+    println(io, "# Returns \"$(get(tl,"class_pos","class1"))\" or \"other\" for a 3D point.")
+    println(io, "function classify(xyz::Vector{Float64})")
+    println(io, "    s = GPC.forward(layer, GeometricAI.vector(xyz)).components[1]")
+    println(io, "    return s >= 0 ? \"$(get(tl,"class_pos","class1"))\" : \"other\"")
+    println(io, "end")
+    return String(take!(io))
+end
+
+function process_training_gesture!(state::UnifiedMLState, gesture::VRGesture)
+    log_debug("Processing training gesture (real geometric classifier)", "TRAINING")
+    isempty(state.curve_points) && return false
     try
-        # Set up dramatic training parameters
         state.csv_metadata["training_active"] = true
-        training_intensity = clamp(gesture.magnitude, 0.1, 3.0)
-        epochs = Int(round(15 * training_intensity))  # More dramatic training
-        
-        # Create callback for dramatic visualization updates
-	callback = function(epoch::Int, loss::Float64, model)
-    	try
-        # Apply dramatic evolution every 3 epochs
-        if epoch % 3 == 0
-            apply_dramatic_training_evolution!(state, epoch, training_intensity)
-            
-            # Update meshes for real-time VR feedback
-            regenerate_data_meshes_with_dramatic_training_labels!(state, epoch)
-            
-            log_debug("DRAMATIC training visualization updated: epoch $epoch", "TRAINING")
-        end
-    	catch e
-        log_error("Error in training callback", e)
-    	end
-     end
-     success = train_with_full_geometric_ai_dramatic!(state, gesture, callback, epochs)
-   
-        if success
-            # Final dramatic transformation
-            apply_morphing_animation!(state, gesture)
-            create_dramatic_training_completion_visualization!(state, epochs)
-            regenerate_data_meshes_with_dramatic_labels!(state)
-        end
-        
+        intensity = clamp(gesture.magnitude, 0.1, 3.0)
+        epochs = max(100, Int(round(200 * intensity)))
+        success = train_geometric_classifier!(state; epochs = epochs)
         state.csv_metadata["training_active"] = false
-        
-        log_debug("DRAMATIC training completed with real-time evolution", "TRAINING")
+        if success
+            build_class_data_meshes!(state)   # data stays intact; refresh display
+            log_debug("Training complete: test_acc=$(round(state.accuracy, digits=3))", "TRAINING")
+        end
         return success
-        
     catch e
-        log_error("Error in DRAMATIC training", e)
+        log_error("Error in training gesture", e)
         state.csv_metadata["training_active"] = false
         return false
     end
@@ -4606,6 +4708,10 @@ function analyze_current_separation(state::UnifiedMLState, hyperplane::Dict{Stri
 end
 
 function generate_geometric_svm_code(state::UnifiedMLState)
+    # Once trained, return the REAL runnable model (serialized trained weights).
+    if state.is_trained && haskey(state.csv_metadata, "trained_layer")
+        return generate_trained_model_code(state)
+    end
     if !validate_data_integrity!(state, "svm_generation")
         return generate_error_recovery_code(state)
     end
@@ -5678,10 +5784,22 @@ function meshes_to_optimized_binary(meshes::Vector{Dict{String, Any}})
                 write(buffer, validated_index)
             end
         end
-        
+
+        # === TOPOLOGY TABLE (v2, backward-compatible trailing section) ===
+        # After all meshes: a magic marker then one UInt8 per mesh
+        # (0=triangles, 1=line_strip, 2=points). Old parsers stop after the last
+        # mesh and ignore these bytes; new parsers detect the marker and read
+        # per-mesh topology so geodesic curves render as connected line-strips.
+        write(buffer, UInt32(0x544F5001))   # 'TOP\x01' marker
+        for mesh in meshes
+            topo = get(mesh, "topology", "triangles")
+            code = topo == "line_strip" ? UInt8(1) : (topo == "points" ? UInt8(2) : UInt8(0))
+            write(buffer, code)
+        end
+
         result = take!(buffer)
         log_debug("Generated EXACT WORKING binary: $(length(result)) bytes", "EXPORT")
-        
+
         return result
         
     catch e
@@ -5765,8 +5883,9 @@ function analyze_geometric_patterns_with_manifolds!(state::UnifiedMLState)
     log_debug("Analyzing patterns using GeometricManifolds", "ANALYSIS")
     
     try
-        # Extract numerical columns
-        numeric_cols = names(state.raw_csv_data)[eltype.(eachcol(state.raw_csv_data)) .<: Number]
+        # Extract numeric FEATURE columns (exclude the detected label column)
+        numeric_cols = feature_numeric_columns(state.raw_csv_data,
+                                               get(state.csv_metadata, "label_column", ""))
         if isempty(numeric_cols)
             log_debug("No numeric columns for manifold analysis", "ANALYSIS")
             return false
@@ -5864,27 +5983,89 @@ function calculate_manifold_pattern_strength_simple(eigenvalues::Vector{Float64}
     return clamp(coherence, 0.0, 1.0)
 end
 
+# Detect the label/target column, populate state.labels + class_names, and record
+# the column name so feature selection can exclude it. Returns true if labels found.
+function extract_labels!(state::UnifiedMLState)
+    df = state.raw_csv_data
+    state.labels = Int[]
+    state.class_names = String[]
+    state.csv_metadata["label_column"] = ""
+
+    (size(df, 1) == 0 || size(df, 2) < 2) && return false
+
+    cols = names(df)
+    preferred = ["label", "labels", "class", "classes", "target", "y",
+                 "species", "category", "outcome", "diagnosis"]
+
+    label_col = nothing
+    for c in cols
+        if lowercase(String(c)) in preferred
+            label_col = c
+            break
+        end
+    end
+
+    # Fallback: last column if it looks categorical (non-numeric, or low cardinality)
+    if label_col === nothing
+        last_col = cols[end]
+        colvals = collect(skipmissing(df[!, last_col]))
+        if !isempty(colvals)
+            nunique = length(unique(colvals))
+            is_numeric = eltype(df[!, last_col]) <: Number
+            looks_categorical = (!is_numeric) ||
+                (nunique >= 2 && nunique <= max(10, size(df, 1) ÷ 20) && nunique < size(df, 1))
+            if looks_categorical
+                label_col = last_col
+            end
+        end
+    end
+
+    label_col === nothing && return false
+
+    raw = df[!, label_col]
+    uniq = unique(collect(skipmissing(raw)))
+    length(uniq) < 2 && return false  # a constant column is not a useful label
+
+    class_names = String[string(v) for v in uniq]
+    index_of = Dict(v => i for (i, v) in enumerate(uniq))
+    labels = Int[get(index_of, v, 1) for v in raw]
+
+    state.labels = labels
+    state.class_names = class_names
+    state.csv_metadata["label_column"] = String(label_col)
+    log_debug("Label column '$(label_col)': $(length(class_names)) classes $(class_names)", "CSV")
+    return true
+end
+
+# Numeric feature columns = numeric columns excluding the detected label column.
+function feature_numeric_columns(df::DataFrame, label_column::AbstractString)
+    numeric_cols = names(df)[eltype.(eachcol(df)) .<: Number]
+    isempty(label_column) && return numeric_cols
+    return [c for c in numeric_cols if String(c) != label_column]
+end
+
 function analyze_geometric_patterns!(state::UnifiedMLState)
     log_debug("Analyzing geometric patterns with enhanced manifold support", "ANALYSIS")
-    
-    # Try manifold analysis first
-    if analyze_geometric_patterns_with_manifolds!(state)
-        log_debug("Using manifold-enhanced pattern analysis", "ANALYSIS")
-        # Continue with original analysis to supplement manifold results
-    end
-    
-    # Original analysis code (preserved but enhanced)
+
     df = state.raw_csv_data
-    
+
     if size(df, 1) == 0 || size(df, 2) == 0
         log_debug("DataFrame is empty or invalid", "ANALYSIS")
         state.geometric_form = "point_cloud"
         state.geometric_patterns = Dict{String, Any}()
         return false
     end
-    
-    # Extract numerical columns
-    numeric_cols = names(df)[eltype.(eachcol(df)) .<: Number]
+
+    # Detect and separate the label/target column BEFORE feature analysis
+    extract_labels!(state)
+
+    # Try manifold analysis first (uses feature columns only)
+    if analyze_geometric_patterns_with_manifolds!(state)
+        log_debug("Using manifold-enhanced pattern analysis", "ANALYSIS")
+    end
+
+    # Feature columns = numeric columns excluding the label column
+    numeric_cols = feature_numeric_columns(df, get(state.csv_metadata, "label_column", ""))
     if isempty(numeric_cols)
         log_debug("No numeric columns found in data", "ANALYSIS")
         state.geometric_form = "point_cloud"
@@ -5933,6 +6114,14 @@ function analyze_geometric_patterns!(state::UnifiedMLState)
                 state.geometric_form = "point_cloud"
             end
         end
+        # For labeled (classification) data, force the faithful point-cloud form:
+        # the parametric "forms" inject cosmetic geometry unsuitable for sculpting a
+        # classifier on the data's real structure.
+        if !isempty(state.labels)
+            state.geometric_form = "point_cloud"
+            state.geometric_patterns["suggested_visualization"] = "point_cloud"
+        end
+
         processing_time = (time() - start_time) * 1000
         log_performance("Enhanced Geometric Analysis", processing_time, n_rows)
         log_debug("Enhanced geometric pattern analysis complete. Selected form: $(state.geometric_form)", "ANALYSIS")
@@ -6036,15 +6225,28 @@ function generate_points_from_csv!(state::UnifiedMLState)
         numeric_data = Matrix(csv_subset[:, numeric_cols])
         numeric_data = convert(Matrix{Float64}, numeric_data)
         
-        # Data normalization and validation
-        data_3d = prepare_3d_data(numeric_data, patterns)
+        # Data normalization and validation (label-aware embedding when labels exist)
+        aligned_labels = (!isempty(state.labels) && length(state.labels) >= size(numeric_data, 1)) ?
+                         state.labels[1:size(numeric_data, 1)] : Int[]
+        data_3d = prepare_3d_data(numeric_data, patterns; labels=aligned_labels)
         
         # Generate points based on geometric form
         points = generate_geometric_points(data_3d, geometric_form, size(numeric_data, 1))
         
         # Store results
         state.curve_points = points
-        
+
+        # Keep labels row-aligned with the generated points (rows were capped above)
+        if !isempty(state.labels) && length(state.labels) > length(points)
+            state.labels = state.labels[1:length(points)]
+        end
+
+        # Preserve a pristine copy of the projected data + labels as ground truth,
+        # so training and classifier accuracy always use the REAL data even if
+        # visualization gestures displace the displayed points.
+        state.csv_metadata["ground_truth_points"] = copy(state.curve_points)
+        state.csv_metadata["ground_truth_labels"] = copy(state.labels)
+
         processing_time = (time() - start_time) * 1000
         log_performance("Point Generation", processing_time, length(points))
         log_debug("Generated $(length(points)) 3D points for visualization and sculpting", "GENERATION")
@@ -6058,7 +6260,8 @@ function generate_points_from_csv!(state::UnifiedMLState)
     end
 end
 
-function prepare_3d_data(numeric_data::Matrix{Float64}, patterns::Dict{String, Any})
+function prepare_3d_data(numeric_data::Matrix{Float64}, patterns::Dict{String, Any};
+                         labels::Vector{Int}=Int[])
     n_rows, n_cols = size(numeric_data)
     
     # Normalize data to [-1, 1] range
@@ -6077,31 +6280,39 @@ function prepare_3d_data(numeric_data::Matrix{Float64}, patterns::Dict{String, A
     
     # Reduce to 3D if necessary
     if n_cols > 3
-        # Use PCA from pattern analysis if available
-        if haskey(patterns, "pca_components") && !isempty(patterns["pca_components"])
+        # INTRINSIC EMBEDDING (Pillar 2): by default use Isomap so the 3D structure
+        # reflects the data's geodesic geometry, not a linear PCA shadow. The method
+        # is configurable via csv_metadata["embedding_method"] ∈ {"isomap","diffusion","pca"};
+        # PCA remains the automatic fallback on failure or when there are too few points.
+        method = Symbol(get(patterns, "embedding_method", "isomap"))
+        supervised = !isempty(labels) && length(labels) == n_rows && length(unique(labels)) >= 2
+        data_3d = try
+            if method == :pca || n_rows < 8
+                ManifoldLearning.pca_embed(normalized_data; d=3)
+            else
+                k = clamp(round(Int, sqrt(n_rows)), 5, 20)
+                # Supervised (learned-metric) embedding when labels exist, so low-variance
+                # class-separating structure survives; unsupervised intrinsic otherwise.
+                emb = supervised ?
+                    ManifoldLearning.embed_supervised(normalized_data, labels; method=method, k=k, d=3) :
+                    ManifoldLearning.embed_intrinsic(normalized_data; method=method, k=k, d=3)
+                (any(!isfinite, emb) || all(iszero, emb)) ?
+                    ManifoldLearning.pca_embed(normalized_data; d=3) : emb
+            end
+        catch e
+            log_debug("Intrinsic embedding failed, falling back to PCA: $(e)", "GENERATION")
             try
-                pca_comp = patterns["pca_components"]
-                n_comp = min(3, size(pca_comp, 2))
-                data_3d = normalized_data * pca_comp[:, 1:n_comp]
-                
-                # Pad if needed
-                if n_comp < 3
-                    data_3d = hcat(data_3d, zeros(n_rows, 3 - n_comp))
-                end
-            catch e
-                log_debug("Error using PCA components: $(e)", "GENERATION")
-                # Fallback to first 3 columns
-                data_3d = normalized_data[:, 1:min(3, n_cols)]
-                if n_cols < 3
-                    data_3d = hcat(data_3d, zeros(n_rows, 3 - n_cols))
-                end
+                ManifoldLearning.pca_embed(normalized_data; d=3)
+            catch
+                normalized_data[:, 1:3]
             end
-        else
-            # Simple fallback - use first 3 columns
-            data_3d = normalized_data[:, 1:min(3, n_cols)]
-            if n_cols < 3
-                data_3d = hcat(data_3d, zeros(n_rows, 3 - n_cols))
-            end
+        end
+
+        # Scale each embedding axis to roughly [-1, 1] for VR display.
+        data_3d = Matrix{Float64}(data_3d)
+        for j in 1:3
+            m = maximum(abs, @view data_3d[:, j])
+            m > 1e-10 && (data_3d[:, j] ./= m)
         end
     else
         # If 3 || fewer columns, pad with zeros if needed
@@ -7174,42 +7385,17 @@ function process_gesture!(state::UnifiedMLState, gesture::VRGesture)
             success = false
         end
 
-        # Update visualization if gesture was successful
+        # Update visualization if the gesture was successful (NON-DESTRUCTIVE path).
+        # The handlers already rebuilt the data + algorithm meshes without moving the
+        # underlying data points. We deliberately no longer invoke the "dramatic"
+        # effects here, which used to scramble state.curve_points during mere
+        # visualization (and thus poison any subsequent training).
         if success
-            log_debug("✅ Gesture processed successfully, updating visualization", "GESTURE")
-            gesture_data = Dict{String, Any}(
-   	    "position" => mapped_gesture.position,
-    	    "orientation" => mapped_gesture.orientation,
-    	    "magnitude" => mapped_gesture.magnitude,
-            "duration" => mapped_gesture.duration,
-            "timestamp" => mapped_gesture.timestamp,
-            "metadata" => mapped_gesture.metadata,
-            "selected_index" => get(mapped_gesture.metadata, "selected_index", 1),
-            "epoch" => get(mapped_gesture.metadata, "epoch", 1),
-            "intensity" => get(mapped_gesture.metadata, "intensity", 0.1)
-	   )  
-            # Apply dramatic gesture effects
-            dramatic_success = apply_dramatic_gesture_effect!(state, string(mapped_gesture.type), gesture_data)
-            if dramatic_success
-                # Regenerate visualization with new effects
-                apply_dramatic_visual_effects!(state, string(mapped_gesture.type)) 
-                # Update algorithm code
-                state.algorithm_code = generate_geometric_svm_code(state)
-            else
-                log_debug("Dramatic gesture effects failed for $(mapped_gesture.type)", "GESTURE")
-                # Fall back to standard visualization update
-                update_combined_visualization!(state)
-            end
-
-            # Regenerate algorithm code if this was an algorithm gesture (fallback)
-            algorithm_gestures = [:hyperplane_cut, :hyperplane_move, :hyperplane_rotate,
-                                :margin_adjust, :support_vector_select, :kernel_shape,
-                                :svm_hyperplane, :support_vector_selection, :margin_adjustment, :kernel_adjustment]
-            if Symbol(mapped_gesture.type) in algorithm_gestures && !dramatic_success
-                regenerate_algorithm_code!(state)
-            end
+            log_debug("Gesture processed successfully, updating visualization", "GESTURE")
+            update_combined_visualization!(state)
+            state.algorithm_code = generate_geometric_svm_code(state)
         else
-            log_debug("❌ Gesture processing failed", "GESTURE")
+            log_debug("Gesture processing failed", "GESTURE")
         end
 
         processing_time = (time() - start_time) * 1000
@@ -7496,36 +7682,112 @@ function process_region_select_gesture!(state::UnifiedMLState, gesture::VRGestur
     end
 end
 
-function regenerate_data_meshes!(state::UnifiedMLState)
-    log_debug("Regenerating data meshes after sculpting", "MESH")
-    
-    try
-        # Clear existing data meshes
-        state.data_meshes = Dict{String, Any}[]
-        
-        # Recreate meshes from modified points
-        if !isempty(state.curve_points)
-            # Determine current visualization mode
-            vis_mode = get(state.csv_metadata, "visualization_mode", "points")
-            params = get(state.csv_metadata, "visualization_params", Dict{String, Any}())
-            
-            # Create new sculptable mesh
-            mesh_data = create_sculptable_mesh_from_points(state.curve_points, vis_mode, params)
-            
-            # Store as data mesh
-	    timestamp = Int(round(time()))
-            data_mesh = Dict{String, Any}(
-                "vertices" => [collect(v) for v in mesh_data.vertices],
-                "indices" => collect(mesh_data.indices), 
-                "colors" => collect(mesh_data.colors),
-                "metadata" => mesh_data.metadata,
-                "label" => "DRAMATICALLY_SCULPTED_Data_$(timestamp)",  # DRAMATIC LABEL HERE
-                "type" => "data_visualization"
-            )
-            
-            push!(state.data_meshes, data_mesh)
+# Fixed, visually distinct palette for class coloring (RGBA Float32 tuples).
+const CLASS_PALETTE = [
+    (0.20f0, 0.60f0, 1.00f0, 1.0f0),  # blue
+    (1.00f0, 0.40f0, 0.30f0, 1.0f0),  # red-orange
+    (0.30f0, 0.85f0, 0.40f0, 1.0f0),  # green
+    (0.95f0, 0.80f0, 0.20f0, 1.0f0),  # yellow
+    (0.75f0, 0.45f0, 0.95f0, 1.0f0),  # purple
+    (0.20f0, 0.85f0, 0.85f0, 1.0f0),  # cyan
+    (1.00f0, 0.55f0, 0.80f0, 1.0f0),  # pink
+    (0.60f0, 0.60f0, 0.60f0, 1.0f0),  # gray
+]
+
+class_color(k::Int) = CLASS_PALETTE[((k - 1) % length(CLASS_PALETTE)) + 1]
+
+# Build the data-visualization meshes the user sees. When labels exist, produce
+# ONE point-cloud mesh per class (the binary format carries one color per mesh),
+# so classes render as distinctly-colored clusters. Coordinates are read from the
+# true grade-1 basis [2,3,5] (where `vector` stores x,y,z) — not the [2,3,4] slice
+# that silently dropped z. Falls back to a single mesh when there are no labels.
+function build_class_data_meshes!(state::UnifiedMLState)
+    state.data_meshes = Dict{String, Any}[]
+    isempty(state.curve_points) && return
+
+    gi = grade1_indices(3)  # [2,3,5]
+    coords(p) = Float64[p.components[gi[1]], p.components[gi[2]], p.components[gi[3]]]
+
+    have_labels = !isempty(state.labels) && length(state.labels) == length(state.curve_points)
+
+    if have_labels
+        for k in sort(unique(state.labels))
+            idxs = findall(==(k), state.labels)
+            verts = [coords(state.curve_points[i]) for i in idxs]
+            col = class_color(k)
+            name = (k <= length(state.class_names)) ? state.class_names[k] : string(k)
+            push!(state.data_meshes, Dict{String, Any}(
+                "vertices" => verts,
+                "indices"  => Int[],                    # point cloud (no triangles)
+                "colors"   => [col for _ in verts],
+                "color"    => col,                      # single per-mesh color
+                "metadata" => Dict{String, Any}("type" => "data_points",
+                                                "class" => name, "class_index" => k,
+                                                "point_indices" => idxs),
+                "label"    => "Class_$(name)",
+                "type"     => "data_visualization",
+                "topology" => "points",                 # render as a point cloud, not a fan
+            ))
         end
-        
+        log_debug("Built $(length(state.data_meshes)) class-colored point meshes", "MESH")
+    else
+        verts = [coords(p) for p in state.curve_points]
+        col = (0.6f0, 0.7f0, 0.9f0, 1.0f0)
+        push!(state.data_meshes, Dict{String, Any}(
+            "vertices" => verts,
+            "indices"  => Int[],
+            "colors"   => [col for _ in verts],
+            "color"    => col,
+            "metadata" => Dict{String, Any}("type" => "data_points"),
+            "label"    => "Data_Points",
+            "type"     => "data_visualization",
+            "topology" => "points",
+        ))
+        log_debug("Built single unlabeled point mesh ($(length(verts)) points)", "MESH")
+    end
+    return
+end
+
+# Build the GEODESIC DECISION BOUNDARY: the great circle on the sphere of directions
+# that is perpendicular to the hyperplane normal — i.e. the geodesic (on that sphere)
+# separating the two classes. Emitted as a line-strip so VR draws it as a genuine
+# curved boundary, tied directly to the sculpted plane's normal. Always well-defined
+# (unlike a chord between near-antipodal class centroids).
+function build_geodesic_boundary_mesh!(state::UnifiedMLState)
+    isempty(state.hyperplanes) && return nothing
+    w = Vector{Float64}(state.hyperplanes[end]["normal"])
+    norm(w) < 1e-9 && return nothing
+    w ./= norm(w)
+
+    # orthonormal basis (u1,u2) of the plane ⟂ w
+    a = abs(w[1]) < 0.9 ? [1.0, 0.0, 0.0] : [0.0, 1.0, 0.0]
+    u1 = a .- dot(a, w) .* w; u1 ./= norm(u1)
+    u2 = cross(w, u1)
+
+    pts = get(state.csv_metadata, "ground_truth_points", state.curve_points)
+    gi = grade1_indices(3)
+    coords(p) = Float64[p.components[gi[1]], p.components[gi[2]], p.components[gi[3]]]
+    scale = isempty(pts) ? 1.0 : max(maximum(norm(coords(p)) for p in pts), 1e-6)
+
+    nseg = 48
+    verts = [ scale .* (cos(2π * t / nseg) .* u1 .+ sin(2π * t / nseg) .* u2) for t in 0:nseg ]
+    col = (1.0f0, 0.85f0, 0.1f0, 1.0f0)   # gold geodesic boundary
+    return Dict{String, Any}(
+        "vertices" => [collect(v) for v in verts],
+        "indices"  => Int[],                       # line-strip uses vertex order
+        "colors"   => [col for _ in verts],
+        "color"    => col,
+        "metadata" => Dict{String, Any}("type" => "geodesic_boundary"),
+        "label"    => "Geodesic_Boundary",
+        "type"     => "algorithm_visualization",
+        "topology" => "line_strip",                # <-- the new curve primitive
+    )
+end
+
+function regenerate_data_meshes!(state::UnifiedMLState)
+    log_debug("Regenerating data meshes (class-colored point clouds)", "MESH")
+    try
+        build_class_data_meshes!(state)
     catch e
         log_error("Error regenerating data meshes", e)
     end
@@ -7976,23 +8238,12 @@ function handle_csv_upload(request::HTTP.Request)
             # Generate points
             points_success = generate_points_from_csv!(ML_STATE)
             
-            # Generate data meshes from the points
+            # Generate class-colored data meshes from the points
             if points_success && !isempty(ML_STATE.curve_points)
-                log_debug("Generating data meshes for visualization", "MESH")
-                vis_mode = "points"
-                params = Dict{String, Any}()
+                log_debug("Generating class-colored data meshes for visualization", "MESH")
                 try
-		    mesh_data = create_ga_aware_mesh_from_points(ML_STATE.curve_points, vis_mode)
-                    data_mesh = Dict{String, Any}(
-                        "vertices" => [collect(v) for v in mesh_data.vertices],
-                        "indices" => collect(mesh_data.indices),
-                        "colors" => collect(mesh_data.colors),
-                        "metadata" => mesh_data.metadata,
-                        "label" => "CSV_Data",
-                        "type" => "data_visualization"
-                    )
-                    ML_STATE.data_meshes = [data_mesh]
-                    log_debug("Created data mesh with $(length(mesh_data.vertices)) vertices", "MESH")
+                    build_class_data_meshes!(ML_STATE)
+                    log_debug("Created $(length(ML_STATE.data_meshes)) data meshes", "MESH")
                 catch e
                     log_error("Error creating data meshes", e)
                 end
