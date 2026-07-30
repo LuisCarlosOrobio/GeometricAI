@@ -1,0 +1,19 @@
+# Julia
+*.jl.cov
+*.jl.*.cov
+*.jl.mem
+/docs/build/
+/docs/site/
+
+# Manifests are not committed for a library (users resolve their own)
+Manifest.toml
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Scratch / backup / generated artifacts
+*.backup
+*.bak
+*.tmp
