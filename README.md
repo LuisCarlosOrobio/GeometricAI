@@ -1,5 +1,8 @@
 # GeometricAI
 
+[![CI](https://github.com/LuisCarlosOrobio/GeometricAI/actions/workflows/CI.yml/badge.svg)](https://github.com/LuisCarlosOrobio/GeometricAI/actions/workflows/CI.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 A from-scratch **geometric machine-learning** library in Julia: geometric algebra
 (Clifford Cl(3,0)), Lie groups (SO(3)/SE(3)), Riemannian manifolds, intrinsic
 manifold learning, and neural/optimization primitives that respect the geometry of
@@ -16,8 +19,8 @@ math honest — every exported operation is tested against a known reference.
 > [Status](#status) before relying on them.
 
 <p align="center">
-  <img src="GeometricAI/so3_geodesic.gif" width="45%" alt="SO(3) geodesic">
-  <img src="GeometricAI/se3_geodesic.gif" width="45%" alt="SE(3) geodesic">
+  <img src="assets/so3_geodesic.gif" width="45%" alt="SO(3) geodesic">
+  <img src="assets/se3_geodesic.gif" width="45%" alt="SE(3) geodesic">
 </p>
 
 ## Features
@@ -41,19 +44,17 @@ math honest — every exported operation is tested against a known reference.
 
 ## Installation
 
-The package lives in the `GeometricAI/` subdirectory of this repo. To develop it:
-
 ```julia
 using Pkg
-Pkg.develop(url="https://github.com/LuisCarlosOrobio/GeometricAI", subdir="GeometricAI")
+Pkg.add(url="https://github.com/LuisCarlosOrobio/GeometricAI")
 using GeometricAI
 ```
 
-Or clone and activate the package directory directly:
+Or clone and activate it directly:
 
 ```bash
 git clone https://github.com/LuisCarlosOrobio/GeometricAI
-cd GeometricAI/GeometricAI
+cd GeometricAI
 julia --project=. -e 'using Pkg; Pkg.instantiate()'
 ```
 
@@ -133,7 +134,6 @@ Contributions and issue reports are welcome.
 ## Tests
 
 ```bash
-cd GeometricAI            # the package subdirectory
 julia --project=. -e 'using Pkg; Pkg.test()'
 ```
 
