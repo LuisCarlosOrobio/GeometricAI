@@ -141,9 +141,11 @@ julia --project=. -e 'using Pkg; Pkg.test()'
 
 This library was built as the engine for an interactive VR application — *sculpt a
 machine-learning classifier with your hands by gesturing at the geometry of your
-data*. The `examples/` directory contains that application's backend; the VR
-frontend lives in a separate repository. The library stands on its own, but that
-use case is why the geometry is first-class throughout.
+data*. That application (its HTTP backend and OpenXR/Quest frontend) lives in
+separate repositories; this library stands on its own, but that use case is why the
+geometry is first-class throughout. The `examples/` directory here holds small,
+self-contained demos of the library itself (Lie-group geodesics, rotors, manifolds,
+optimizers).
 
 ## License
 
