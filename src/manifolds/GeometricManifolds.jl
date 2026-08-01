@@ -4,7 +4,7 @@ using ..GeometricAI
 using LinearAlgebra
 using Statistics
 using Random
-using ForwardDiff  # For automatic differentiation of metric components
+# (metric derivatives use hand-written finite differences — no autodiff dependency)
 
 # Enhanced statistical manifold structure with proper Riemannian geometry
 struct StatisticalManifold{T}
