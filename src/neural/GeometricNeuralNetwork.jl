@@ -2,6 +2,8 @@
 module GeometricNeuralNetwork
 
 using ..GeometricAI
+using ..GeometricAI: grade1_indices          # internal helper (no longer exported)
+import ..GeometricAI: forward                # add methods to the package-wide generic
 using ..GeometricManifolds
 using LinearAlgebra
 using Statistics
@@ -433,7 +435,7 @@ function exponential_map_with_validation(manifold::StatisticalManifold{N},
                                        max_iterations::Int,
                                        tolerance::Float64) where N
     try
-        result = exponential_map(manifold, base_point, tangent_vector)
+        result = exp(manifold, base_point, tangent_vector)
         
         # Validate result
         if any(!isfinite(c) for c in result.components)
@@ -532,7 +534,7 @@ function logarithmic_map_with_validation(manifold::StatisticalManifold{N},
                                        max_iterations::Int,
                                        tolerance::Float64) where N
     try
-        result = logarithmic_map(manifold, base_point, target_point)
+        result = log(manifold, base_point, target_point)
         
         # Validate result
         if any(!isfinite(r) for r in result)
@@ -702,11 +704,8 @@ function count_ones(n::Int)
 end
 
 # Export enhanced types and functions
-export GeometricLayer, ManifoldLinearLayer, GeometricReLU
-export ExponentialMapLayer, LogarithmicMapLayer, ParallelTransportLayer
-export ManifoldDropout, forward
-export create_positive_definite_matrix, project_to_positive_definite!
-export safe_matrix_sqrt, handle_dimension_mismatch
-export RiemannianBatchNorm
+# Superseded by GeometricProductLayer + RiemannianOptimization; nothing here is
+# exported. Symbols remain reachable as GeometricNeuralNetwork.<name> and are
+# added as methods to the package-wide `forward` generic.
 
 end # module

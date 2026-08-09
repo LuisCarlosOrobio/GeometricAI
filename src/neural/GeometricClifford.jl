@@ -17,9 +17,10 @@
 module GeometricClifford
 
 using ..GeometricAI
+import ..GeometricAI: forward, backward   # add methods to the package-wide generics
 using LinearAlgebra, Random
 
-export GeometricProductLayer, forward, backward, fit!, gp_mse_loss
+export GeometricProductLayer, fit!, gp_mse_loss  # forward/backward: methods on the package generics
 
 struct GeometricProductLayer
     N::Int

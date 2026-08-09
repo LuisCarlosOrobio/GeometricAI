@@ -122,4 +122,46 @@ const ML  = GeometricAI.ManifoldLearning
         @test abs(GM.sectional_curvature(M, pt, u, v) - 1/r^2) < 0.05*(1/r^2) + 0.01
     end
 
+    @testset "geodesic & distance (LieGroup + StatisticalManifold)" begin
+        LG = GA.LieGroups
+
+        # --- SO(3): geodesic = slerp, distance = ‖log(g1·g2⁻¹)‖ ---
+        R1 = LG.exp(LG.so3([0.2, -0.1, 0.3])); R2 = LG.exp(LG.so3([-0.15, 0.25, 0.1]))
+        @test distance(R1, R1) < 1e-9                                       # d(g,g) = 0
+        @test distance(R1, R2) > 0
+        @test isapprox(distance(R1, R2), distance(R2, R1); atol=1e-9)       # symmetric
+        @test distance(geodesic(R1, R2, 0.0), R1) < 1e-9                    # endpoint t=0
+        @test distance(geodesic(R1, R2, 1.0), R2) < 1e-9                    # endpoint t=1
+        @test isapprox(distance(R1, geodesic(R1, R2, 0.5)),                 # constant speed
+                       0.5*distance(R1, R2); atol=1e-6)
+
+        # --- SE(3): geodesic = sclerp ---
+        g1 = LG.exp(LG.se3([0.1,0.2,-0.1], [0.3,-0.2,0.1]))
+        g2 = LG.exp(LG.se3([-0.2,0.05,0.15], [0.1,0.25,-0.3]))
+        @test distance(g1, g1) < 1e-9
+        @test isapprox(distance(g1, g2), distance(g2, g1); atol=1e-9)
+        @test distance(geodesic(g1, g2, 0.0), g1) < 1e-9
+        @test distance(geodesic(g1, g2, 1.0), g2) < 1e-9
+
+        # --- StatisticalManifold with a flat metric (G ≡ I): geodesics are straight
+        # lines in chart coords and distance is Euclidean. This exercises the exp/log
+        # path directly — the same path whose silent try/catch fallback previously
+        # masked a bug (a failure now throws instead of degrading to interpolation).
+        dim = 2
+        mkchart(p) = p.components[2:1+dim]
+        invchart = coords -> (c=zeros(8); c[1]=1.0; for i in 1:dim; c[1+i]=coords[i]; end; Multivector(3,c))
+        nump = Dict{Symbol,Float64}(:finite_diff_h=>1e-6,:curvature_h=>1e-3,:chart_tolerance=>1e-10,
+                                    :max_iterations=>200.0,:convergence_tol=>1e-12)
+        cache = Dict{Tuple{Vector{Float64},Vector{Float64}},Float64}()
+        pts = Multivector{3}[invchart([0.0,0.0]), invchart([0.1,0.0])]
+        M = GM.StatisticalManifold{3}(pts, p->[1.0 0.0; 0.0 1.0], dim, mkchart, invchart,
+                                      :levi_civita, cache, nump)
+        p1 = invchart([0.10, 0.05]); p2 = invchart([0.16, 0.13])
+        @test distance(M, p1, p1) < 1e-8                                    # d(p,p) = 0
+        @test isapprox(distance(M, p1, p2), norm(mkchart(p1) - mkchart(p2)); atol=1e-6)  # Euclidean
+        @test isapprox(distance(M, p1, p2), distance(M, p2, p1); atol=1e-6)  # symmetric
+        mid = mkchart(geodesic(M, p1, p2, 0.5))
+        @test isapprox(mid, 0.5 .* (mkchart(p1) + mkchart(p2)); atol=1e-6)   # straight-line midpoint
+    end
+
 end

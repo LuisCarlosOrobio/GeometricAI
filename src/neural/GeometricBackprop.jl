@@ -8,9 +8,10 @@ using LinearAlgebra
 using Statistics
 using Random
 
-import ..GeometricNeuralNetwork: ManifoldLinearLayer, GeometricReLU, ExponentialMapLayer, 
+import ..GeometricNeuralNetwork: ManifoldLinearLayer, GeometricReLU, ExponentialMapLayer,
                                 LogarithmicMapLayer, ParallelTransportLayer, RiemannianBatchNorm,
                                 GeometricLayer, forward
+import ..GeometricAI: backward   # add methods to the package-wide generic
 
 # Enhanced structure to hold gradients with manifold information
 mutable struct RiemannianGradients
@@ -265,11 +266,11 @@ function compute_jacobi_field_differential(manifold::StatisticalManifold{N},
         e_i[i] = h
         
         # exp_p(v + h*e_i)
-        exp_plus = exponential_map(manifold, base_point, 
+        exp_plus = exp(manifold, base_point,
                                  Multivector(N, tangent_vector.components + e_i))
-        
-        # exp_p(v - h*e_i) 
-        exp_minus = exponential_map(manifold, base_point,
+
+        # exp_p(v - h*e_i)
+        exp_minus = exp(manifold, base_point,
                                   Multivector(N, tangent_vector.components - e_i))
         
         # Finite difference approximation
@@ -289,7 +290,7 @@ function backward(layer::LogarithmicMapLayer,
     end
     
     # Compute the tangent vector from base to manifold point
-    tangent_vec_components = logarithmic_map(layer.manifold, layer.base_point, manifold_point)
+    tangent_vec_components = log(layer.manifold, layer.base_point, manifold_point)
     tangent_vec = Multivector(N, tangent_vec_components)
     
     # Get the differential of the exponential map at this tangent vector
@@ -478,13 +479,13 @@ function geometric_mse_loss(predicted::Multivector{N},
     
     if manifold !== nothing
         # Use proper manifold distance
-        distance = manifold_distance(manifold, predicted, target)
+        distance = GeometricManifolds.manifold_distance(manifold, predicted, target)
         loss = 0.5 * distance^2
         
         # Riemannian gradient of 0.5·d(pred,target)² w.r.t. pred is
         # -log_pred(target) (steepest ASCENT is +log; descent needs the minus).
         # This matches the Euclidean branch's sign (pred - target ≈ -log_pred(target)).
-        grad_components = -logarithmic_map(manifold, predicted, target)
+        grad_components = -log(manifold, predicted, target)
         grad = Multivector(N, grad_components)
 
         return loss, grad
@@ -1090,12 +1091,7 @@ function load_model_state!(model::Vector{GeometricLayer}, filename::String, mode
 end
 
 # Export all functions and types
-export RiemannianGradients, RiemannianSGD, RiemannianAdam
-export backward, geometric_mse_loss, geometric_cross_entropy_loss
-export manifold_regularization_loss, train_manifold_aware!, clip_gradients!
-export compute_jacobi_field_differential, compute_parallel_transport_differential
-export update!, apply_gradients!, ensure_positive_definite
-export evaluate_model, adjust_learning_rate!, exponential_lr_decay!, step_lr_decay!
-export save_model_state, load_model_state!
+# Superseded training path; nothing here is exported. Symbols remain reachable
+# as GeometricBackprop.<name>; backward is a method on the package-wide generic.
 
 end # module
