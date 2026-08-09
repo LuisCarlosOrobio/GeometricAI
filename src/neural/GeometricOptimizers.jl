@@ -1,7 +1,7 @@
 # Enhanced Riemannian optimization algorithms with principled retraction selection and exact transport
 module GeometricOptimizers
 
-using ..GeometricAI: Multivector
+using ..GeometricAI: Multivector, geodesic   # geodesic generic (no longer re-exported)
 using ..GeometricManifolds
 using ..GeometricNeuralNetwork
 using ..GeometricBackprop
@@ -571,18 +571,18 @@ function single_schild_step(manifold::StatisticalManifold{N},
         midpoint = geodesic(manifold, start_point, end_point, 0.5)
         
         # Step 2: Follow vector from start
-        vector_endpoint = exponential_map(manifold, start_point, vector)
-        
+        vector_endpoint = exp(manifold, start_point, vector)
+
         # Step 3: Midpoint of vector geodesic
         vector_midpoint = geodesic(manifold, start_point, vector_endpoint, 0.5)
-        
+
         # Step 4: Complete the parallelogram
-        transported_endpoint = exponential_map(manifold, midpoint, 
-                                             exponential_map(manifold, midpoint, 
-                                                           logarithmic_map(manifold, midpoint, vector_midpoint)[1:2^N]))
-        
+        transported_endpoint = exp(manifold, midpoint,
+                                             exp(manifold, midpoint,
+                                                           log(manifold, midpoint, vector_midpoint)[1:2^N]))
+
         # Step 5: Result vector
-        result_components = logarithmic_map(manifold, end_point, transported_endpoint)
+        result_components = log(manifold, end_point, transported_endpoint)
         
         return Multivector(N, result_components)
         
@@ -907,9 +907,8 @@ function exp_matrix_robust(A::Matrix{Float64})
 end
 
 # Export enhanced functions
-export ManifoldOptimizer, AdaptiveRiemannianGD, ExactRiemannianAdam, ExactNaturalGradient
-export exact_retraction, exact_parallel_transport, compute_exact_fisher_information
-export select_retraction_method, RETRACTION_STRATEGIES
-export matrix_exponential_pade, ensure_positive_definite, ensure_symmetry
+# Untested/experimental path; nothing here is exported. Symbols remain reachable
+# as GeometricOptimizers.<name>. (This submodule shares a name with the registered
+# package GeometricOptimizers.jl — kept internal to avoid confusion.)
 
 end # module

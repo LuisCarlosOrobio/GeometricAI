@@ -16,7 +16,7 @@ export sphere_project, sphere_proj_tangent, sphere_exp, sphere_log, sphere_trans
 export spd_exp, spd_log, spd_project, spd_sqrt
 export stiefel_project_tangent, stiefel_retract
 export riemannian_minimize, optimize_hyperplane_normal
-export frechet_mean, sphere_frechet_mean, sphere_distance
+export frechet_mean, sphere_frechet_mean
 export geodesic_nearest_mean_fit, geodesic_nearest_mean_predict
 export SphereTangentLayer, tangent_layer_forward, tangent_layer_loss, fit_tangent_layer!
 

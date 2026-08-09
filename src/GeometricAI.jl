@@ -4,6 +4,14 @@ module GeometricAI
 # Core geometric algebra functionality
 include("core.jl")
 
+# Generic functions unified across submodules. Each submodule adds methods to
+# these (via `import ..GeometricAI: ...`), so `using GeometricAI` exposes one
+# `geodesic` / `distance` / `forward` / `backward` that dispatches on type.
+function geodesic end
+function distance end
+function forward end
+function backward end
+
 # Include submodules in the correct dependency order
 include("visualization/GeometricVisualization.jl")
 include("manifolds/ManifoldLearning.jl")
@@ -15,22 +23,17 @@ include("neural/GeometricOptimizers.jl")
 include("neural/GeometricClifford.jl")
 include("neural/RiemannianOptimization.jl")
 
-# Export everything from core
-export Multivector, scalar, vector
-export geometric_product, wedge_product, inner_product
-export reverse, grade
+# Core geometric-algebra names are exported from core.jl itself. Here we export
+# the unified generics and re-export the most common top-level entry points.
+# Submodules (LieGroups, GeometricManifolds, ...) are reachable as
+# GeometricAI.LieGroups etc.; they are intentionally NOT re-exported here.
+export geodesic, distance, forward, backward
 
-# Export submodules
-export GeometricVisualization, GeometricManifolds
-export GeometricNeuralNetwork, GeometricBackprop, GeometricOptimizers, LieGroups
-export GeometricClifford, GeometricProductLayer
 using .ManifoldLearning: embed_intrinsic, isomap, diffusion_map, pca_embed
-export ManifoldLearning, embed_intrinsic, isomap, diffusion_map, pca_embed
+export embed_intrinsic, isomap, diffusion_map, pca_embed
 using .RiemannianOptimization: riemannian_minimize, optimize_hyperplane_normal
-export RiemannianOptimization, riemannian_minimize, optimize_hyperplane_normal
-
-# Export key types from neural networks
-export ManifoldLinearLayer, GeometricReLU, RiemannianBatchNorm
-export ExponentialMapLayer, LogarithmicMapLayer, ParallelTransportLayer
+export riemannian_minimize, optimize_hyperplane_normal
+using .GeometricClifford: GeometricProductLayer, fit!, gp_mse_loss
+export GeometricProductLayer, fit!, gp_mse_loss
 
 end # module

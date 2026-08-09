@@ -4,6 +4,10 @@ using ..GeometricAI
 using LinearAlgebra
 using Statistics
 using Random
+# exp/log extend Base (unified with the Lie-group exp/log); geodesic/distance
+# add methods to the package-wide generics.
+import Base: exp, log
+import ..GeometricAI: geodesic, distance
 # (metric derivatives use hand-written finite differences — no autodiff dependency)
 
 # Enhanced statistical manifold structure with proper Riemannian geometry
@@ -348,12 +352,6 @@ function integrate_geodesic_fixed(manifold::StatisticalManifold{N},
     return u[1:dim]
 end
 
-# Linear interpolation fallback
-function linear_interpolation_fallback(p1::Multivector{N}, p2::Multivector{N}, t::Float64) where N
-    components = (1 - t) * p1.components + t * p2.components
-    return Multivector(N, components)
-end
-
 # ENHANCED: Adaptive Runge-Kutta method for geodesic integration
 function geodesic(manifold::StatisticalManifold{N},
                   p1::Multivector{N}, p2::Multivector{N},
@@ -368,24 +366,23 @@ function geodesic(manifold::StatisticalManifold{N},
         return p2
     end
 
-    try
-        # The geodesic from p1 reaching p2 at t=1 is  γ(t) = exp_{p1}(t · log_{p1}(p2)).
-        # This is the correct two-point geodesic (boundary-value solution), unlike the
-        # previous version whose initial velocity was the naive Euclidean coordinate
-        # difference (wrong on any curved manifold). It reuses the correct
-        # geodesic-shooting exp and the log map, so it stays consistent with them.
-        log_components = logarithmic_map(manifold, p1, p2)   # tangent at p1 (2^N comps)
-        scaled_tangent = Multivector(N, t .* log_components)
-        return exponential_map(manifold, p1, scaled_tangent)
-
-    catch e
-        @warn "Geodesic computation failed: $e, using linear interpolation"
-        return linear_interpolation_fallback(p1, p2, t)
-    end
+    # The geodesic from p1 reaching p2 at t=1 is  γ(t) = exp_{p1}(t · log_{p1}(p2)).
+    # This is the correct two-point geodesic (boundary-value solution), unlike a
+    # naive Euclidean-coordinate interpolation (wrong on any curved manifold). It
+    # reuses the geodesic-shooting exp and the log map, so it stays consistent
+    # with them.
+    #
+    # No blanket try/catch here: exp/log already apply their own numerical
+    # fallbacks, so any error that reaches this point is a genuine failure that
+    # should surface — not be silently replaced by a geometrically-wrong linear
+    # interpolation (that catch-all previously masked a real bug).
+    log_components = log(manifold, p1, p2)   # tangent at p1 (2^N comps)
+    scaled_tangent = Multivector(N, t .* log_components)
+    return exp(manifold, p1, scaled_tangent)
 end
 
 # ENHANCED: Robust exponential map with multiple methods
-function exponential_map(manifold::StatisticalManifold{N},
+function exp(manifold::StatisticalManifold{N},
                         base_point::Multivector{N},
                         tangent_vector::Multivector{N};
                         method::Symbol=:geodesic_shooting,
@@ -564,7 +561,7 @@ function exponential_map_retraction(manifold::StatisticalManifold{N},
 end
 
 # ENHANCED: Robust logarithmic map with multiple methods
-function logarithmic_map(manifold::StatisticalManifold{N},
+function log(manifold::StatisticalManifold{N},
                         base_point::Multivector{N},
                         target_point::Multivector{N};
                         method::Symbol=:optimization,
@@ -606,7 +603,7 @@ function logarithmic_map_optimization(manifold::StatisticalManifold{N},
         try
             # Compute exponential map at current tangent estimate
             tangent_mv = manifold.inverse_chart_map(current_tangent)
-            exp_result = exponential_map(manifold, base_point, tangent_mv)
+            exp_result = exp(manifold, base_point, tangent_mv)
             exp_coords = manifold.chart_map(exp_result)
 
             # Compute error
@@ -797,7 +794,7 @@ function manifold_distance(manifold::StatisticalManifold{N},
         # where v is the log-map tangent in chart coordinates. The previous version
         # used the plain Euclidean norm sqrt(vᵀv), ignoring the metric — only correct
         # when G ≡ I. This weights by the actual metric at the base point.
-        log_vec = logarithmic_map(manifold, p1, p2)
+        log_vec = log(manifold, p1, p2)
         dim = manifold.dimension
         v = manifold.chart_map(Multivector(N, log_vec))
         if length(v) < dim
@@ -1170,11 +1167,17 @@ function create_categorical_metric_function(regularization::Float64)
 end
 
 # Export the essential functions and types
-export StatisticalManifold, geodesic, exponential_map, logarithmic_map
+# Geodesic distance as a method of the package-wide `distance` generic.
+distance(manifold::StatisticalManifold{N}, p1::Multivector{N}, p2::Multivector{N}) where N =
+    manifold_distance(manifold, p1, p2)
+
+# Public API. exp/log/geodesic/distance are added to Base / package generics
+# above and exported from there. Numerical helpers (safe_matrix_inverse,
+# integrate_geodesic_adaptive, manifold_distance, ensure_proper_metric_size,
+# compute_metric_derivative) are intentionally internal.
+export StatisticalManifold
 export parallel_transport, project_to_tangent_space, sectional_curvature
 export data_to_statistical_manifold, compute_fisher_information_enhanced
-export compute_christoffel_symbols, safe_matrix_inverse
-export integrate_geodesic_adaptive, manifold_distance, estimate_intrinsic_dimension
-export ensure_proper_metric_size, compute_metric_derivative
+export compute_christoffel_symbols, estimate_intrinsic_dimension
 
 end # module

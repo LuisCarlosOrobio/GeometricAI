@@ -15,8 +15,9 @@ using LinearAlgebra
 using Statistics: median
 
 export embed_intrinsic, isomap, diffusion_map, pca_embed
-export knn_graph, geodesic_distances, classical_mds, pairwise_distances
-export learn_metric, whiten, embed_supervised
+export learn_metric, embed_supervised
+# knn_graph, geodesic_distances, classical_mds, pairwise_distances, whiten are
+# internal helpers (reachable as ManifoldLearning.<name> if needed).
 
 # n×n Euclidean distance matrix for X with rows = points.
 function pairwise_distances(X::AbstractMatrix{<:Real})

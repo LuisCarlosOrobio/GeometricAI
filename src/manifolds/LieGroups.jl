@@ -2,6 +2,10 @@
 module LieGroups
 
 using ..GeometricAI: Multivector, vector, geometric_product, reverse, grade
+# exp/log/adjoint extend Base (so `using` this module doesn't shadow them);
+# geodesic/distance add methods to the package-wide generics.
+import Base: exp, log, adjoint
+import ..GeometricAI: geodesic, distance
 # Remove the problematic imports and use LinearAlgebra versions directly
 using LinearAlgebra: normalize, norm, dot, tr, det, diag, svd, eigen, I, cross, zeros, argmax
 using StaticArrays
@@ -651,10 +655,9 @@ end
 
 # ===== Export Type and Functions =====
 export LieGroup, SO3, so3, SE3, se3
-export hat, vee, adjoint, exp, log
+export hat, vee
 export to_rotor, from_rotor, exp_multivector
-export integrate, slerp, sclerp
-export metric, distance, geodesic
+export slerp, sclerp
 export rotation_from_axis_angle, axis_angle_from_rotation
 export rotation_from_euler_zyx, euler_zyx_from_rotation
 export rotation_from_quaternion, quaternion_from_rotation

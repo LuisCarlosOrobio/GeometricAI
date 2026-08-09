@@ -1,4 +1,9 @@
 # Fixed Multivector structure and operations with proper inner product and numerical stability
+
+# Extend Base functions with multivector methods so `using GeometricAI` does not
+# shadow Base.reverse / conj / isapprox — callers use the plain Base names.
+import Base: reverse, conj, isapprox
+
 struct Multivector{N}
     components::Vector{Float64}
     # Stores components for scalar, vectors, bivectors, etc.
@@ -426,8 +431,8 @@ function Base.:(==)(a::Multivector{N}, b::Multivector{N}) where N
     return isapprox(a.components, b.components, atol=1e-12, rtol=1e-10)
 end
 
-# Approximate equality with custom tolerance
-function isapprox_multivector(a::Multivector{N}, b::Multivector{N}; 
+# Approximate equality with custom tolerance (extends Base.isapprox)
+function isapprox(a::Multivector{N}, b::Multivector{N};
                             atol::Float64=1e-12, rtol::Float64=1e-10) where N
     return isapprox(a.components, b.components, atol=atol, rtol=rtol)
 end
@@ -446,8 +451,8 @@ function grade_involution(mv::Multivector{N}) where N
     Multivector(N, result)
 end
 
-# Conjugation (combines reverse and grade involution)
-function conjugate(mv::Multivector{N}) where N
+# Conjugation (combines reverse and grade involution; extends Base.conj)
+function conj(mv::Multivector{N}) where N
     return grade_involution(reverse(mv))
 end
 
@@ -456,8 +461,10 @@ end
 # Use this instead of the contiguous slice 2:N+1, which misplaces e_k for k≥3.
 grade1_indices(N::Int) = [2^(k-1) + 1 for k in 1:N]
 
-# Export the main types and functions
-export Multivector, scalar, vector, grade1_indices
+# Export the public geometric-algebra API. Base extensions (reverse, conj,
+# isapprox) are intentionally NOT exported — they are reached via Base.
+# Internal helpers (grade1_indices) are intentionally NOT exported.
+export Multivector, scalar, vector
 export geometric_product, wedge_product, inner_product, left_contraction, right_contraction
-export reverse, grade, magnitude, magnitude_squared, normalize_multivector
-export conjugate, grade_involution, isapprox_multivector
+export grade, magnitude, magnitude_squared, normalize_multivector
+export grade_involution
