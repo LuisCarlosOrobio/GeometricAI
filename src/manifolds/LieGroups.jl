@@ -34,6 +34,21 @@ end
 const e12, e23, e31 = define_basis_elements(3)
 
 # ===== SO(3) - Special Orthogonal Group (3D rotations) =====
+"""
+    SO3(R::AbstractMatrix)   # from a 3×3 rotation matrix (re-orthonormalised)
+    SO3()                    # identity rotation
+
+The 3D rotation group SO(3), stored as a `3×3` rotation matrix. Build rotations from
+the algebra with `exp(so3(ω))` (axis-angle `ω`), interpolate with
+[`geodesic`](@ref)/`slerp`, and measure with [`distance`](@ref). See also [`so3`](@ref),
+[`rotation_from_axis_angle`](@ref), [`rotation_from_quaternion`](@ref).
+
+# Example
+```julia
+R = exp(so3([0.0, 0.0, π/2]))   # 90° about +z
+log(R).vector                   # ≈ [0, 0, π/2]
+```
+"""
 struct SO3 <: LieGroup
     matrix::SMatrix{3, 3, Float64, 9}
     
@@ -59,6 +74,13 @@ struct SO3 <: LieGroup
 end
 
 # ===== SO(3) algebra (3D skew-symmetric matrices) =====
+"""
+    so3(ω::AbstractVector)
+
+Element of the Lie algebra 𝔰𝔬(3): the axis-angle vector `ω ∈ ℝ³` (a 3D angular
+velocity). Map to the group with `exp(::so3)` and back with `log(::SO3)`; convert to
+skew-symmetric matrix form with [`hat`](@ref).
+"""
 struct so3
     vector::SVector{3, Float64}  # Corresponds to the axis-angle representation
     
@@ -75,6 +97,15 @@ struct so3
 end
 
 # ===== SE(3) - Special Euclidean Group (3D rigid body motions) =====
+"""
+    SE3(R::SO3, t::AbstractVector)   # from rotation + translation
+    SE3(T::AbstractMatrix)           # from a 4×4 homogeneous matrix
+    SE3()                            # identity
+
+The 3D rigid-body motion group SE(3) (rotation + translation). Build motions from the
+algebra with `exp(se3(ω, v))`, interpolate with [`geodesic`](@ref)/`sclerp`, and
+measure with [`distance`](@ref). See also [`se3`](@ref).
+"""
 struct SE3 <: LieGroup
     rotation::SO3
     translation::SVector{3, Float64}
@@ -104,6 +135,13 @@ struct SE3 <: LieGroup
 end
 
 # ===== SE(3) algebra (twist coordinates) =====
+"""
+    se3(ω::AbstractVector, v::AbstractVector)   # angular ω, linear v
+    se3(twist::AbstractVector)                  # 6D twist [ω; v]
+
+Element of the Lie algebra 𝔰𝔢(3) (a twist). Map to the group with `exp(::se3)` and
+back with `log(::SE3)`.
+"""
 struct se3
     angular::SVector{3, Float64}  # Angular velocity component
     linear::SVector{3, Float64}   # Linear velocity component
@@ -130,6 +168,14 @@ end
 
 # ===== Conversion Functions =====
 # Convert 3D vector to skew-symmetric matrix
+"""
+    hat(v::AbstractVector) -> Matrix   # 3-vector → 3×3 skew-symmetric
+    hat(ξ::se3)            -> Matrix   # twist    → 4×4
+
+The `hat` map from a vector to its matrix Lie-algebra form: a 3-vector `ω` becomes the
+skew-symmetric `[ω]ₓ` (with `[ω]ₓ u = ω × u`); an [`se3`](@ref) twist becomes its `4×4`
+form. Inverse of [`vee`](@ref).
+"""
 function hat(v::AbstractVector)
     if length(v) != 3
         throw(DimensionMismatch("Input must be a 3D vector"))
@@ -138,6 +184,12 @@ function hat(v::AbstractVector)
 end
 
 # Convert skew-symmetric matrix to 3D vector
+"""
+    vee(S::AbstractMatrix) -> Vector
+
+The `vee` map, inverse of [`hat`](@ref): recover the 3-vector from a `3×3`
+skew-symmetric matrix.
+"""
 function vee(S::AbstractMatrix)
     if size(S) != (3, 3)
         throw(DimensionMismatch("Input must be a 3×3 matrix"))

@@ -4,6 +4,22 @@
 # shadow Base.reverse / conj / isapprox — callers use the plain Base names.
 import Base: reverse, conj, isapprox
 
+"""
+    Multivector{N}
+    Multivector(dimension::Int, components::Vector{Float64})
+
+Element of the geometric (Clifford) algebra Cl(N,0), Euclidean signature, stored as
+its `2^N` coordinates over the blade basis `{1, e₁, e₂, e₁e₂, …}`. The `eₖ`
+coordinate lives at index `2^(k-1)+1`. Build grade-0 / grade-1 elements with
+[`scalar`](@ref) / [`vector`](@ref); combine them with [`geometric_product`](@ref)
+and [`wedge_product`](@ref).
+
+# Example
+```julia
+e1 = vector([1.0, 0.0, 0.0])              # e₁ in Cl(3,0)
+geometric_product(e1, e1).components[1]   # e₁² = 1.0
+```
+"""
 struct Multivector{N}
     components::Vector{Float64}
     # Stores components for scalar, vectors, bivectors, etc.
@@ -159,6 +175,19 @@ function right_contraction(a::Multivector{N}, b::Multivector{N}) where N
 end
 
 # Geometric product - the fundamental operation (unchanged but with validation)
+"""
+    geometric_product(a::Multivector{N}, b::Multivector{N}) -> Multivector{N}
+
+The geometric (Clifford) product `a·b` — the associative product underlying rotors
+and the [`GeometricProductLayer`](@ref). For equal basis vectors `eₖ eₖ = 1`; for
+orthogonal ones it reduces to the [`wedge_product`](@ref).
+
+# Example
+```julia
+e1 = vector([1.0,0,0]); e2 = vector([0,1.0,0])
+geometric_product(e1, e2)   # bivector e₁e₂
+```
+"""
 function geometric_product(a::Multivector{N}, b::Multivector{N}) where N
     # Validate inputs
     if any(!isfinite(c) for c in a.components) || any(!isfinite(c) for c in b.components)
@@ -249,6 +278,17 @@ function bit_length(n::Int)
 end
 
 # Wedge product - outer product (unchanged but with validation)
+"""
+    wedge_product(a::Multivector{N}, b::Multivector{N}) -> Multivector{N}
+
+The exterior (outer) product `a ∧ b`: the grade-raising, antisymmetric part of the
+geometric product, with `eᵢ ∧ eⱼ = -eⱼ ∧ eᵢ` and `eᵢ ∧ eᵢ = 0`.
+
+# Example
+```julia
+wedge_product(vector([1.0,0,0]), vector([0,1.0,0]))   # bivector e₁e₂
+```
+"""
 function wedge_product(a::Multivector{N}, b::Multivector{N}) where N
     if any(!isfinite(c) for c in a.components) || any(!isfinite(c) for c in b.components)
         error("Multivector components must be finite")

@@ -22,6 +22,23 @@ using LinearAlgebra, Random
 
 export GeometricProductLayer, fit!, gp_mse_loss  # forward/backward: methods on the package generics
 
+"""
+    GeometricProductLayer(N::Int, K::Int = 2; scale = 0.3, seed = …)
+
+A genuinely geometric neural-network layer over Cl(N,0):
+`y = Σₖ Lₖ ⊗ x ⊗ Rₖ + b`, with multivector weights `Lₖ`, `Rₖ` and bias `b`, and `⊗`
+the [`geometric_product`](@ref). `K` is the number of sandwich terms; input and output
+are both `Multivector{N}` (dimension-preserving). Because the forward pass is the
+geometric product, every grade of `x` participates — unlike a linear layer on the
+vector part. Has exact analytic gradients ([`backward`](@ref)); train with
+[`fit!`](@ref) against [`gp_mse_loss`](@ref).
+
+# Example
+```julia
+layer = GeometricProductLayer(3, 2)
+y = forward(layer, Multivector(3, randn(8)))
+```
+"""
 struct GeometricProductLayer
     N::Int
     K::Int
@@ -108,6 +125,13 @@ function backward(layer::GeometricProductLayer, x::Multivector{N}, G::Vector{Flo
 end
 
 # Mean-squared-error over full multivector components; grad has the descent sign.
+"""
+    gp_mse_loss(pred::Multivector{N}, target::Multivector{N}) -> (loss, grad)
+
+Half the summed squared error `½‖pred − target‖²` over all `2^N` coordinates,
+returning the scalar `loss` and the gradient vector `grad = pred − target`
+(`∂loss/∂pred`) for backpropagation through a [`GeometricProductLayer`](@ref).
+"""
 function gp_mse_loss(pred::Multivector{N}, target::Multivector{N}) where N
     diff = pred.components .- target.components
     return sum(abs2, diff) / 2, diff        # dLoss/dpred = (pred - target)

@@ -202,6 +202,19 @@ end
 
 # Dispatcher. method ∈ {:isomap, :diffusion, :pca}. Falls back to PCA when there
 # are too few points for a meaningful neighborhood graph.
+"""
+    embed_intrinsic(X; method=:isomap, k=10, d=3) -> Matrix
+
+Embed the rows of the `n×D` data matrix `X` into `d` dimensions, preserving the data's
+*intrinsic* geometry rather than its ambient coordinates. `method`: `:isomap`
+(geodesic-distance preserving, via a `k`-nearest-neighbour graph), `:diffusion`
+(diffusion maps), or `:pca` (plain linear PCA, for comparison). Returns an `n×d` matrix.
+
+# Example
+```julia
+Y = embed_intrinsic(X; method=:isomap, k=10, d=3)   # unrolls a Swiss roll that PCA tangles
+```
+"""
 function embed_intrinsic(X::AbstractMatrix{<:Real}; method::Symbol=:isomap, k::Int=10, d::Int=3)
     n = size(X, 1)
     (method == :pca || n < 4) && return pca_embed(X; d=d)

@@ -11,6 +11,19 @@ import ..GeometricAI: geodesic, distance
 # (metric derivatives use hand-written finite differences — no autodiff dependency)
 
 # Enhanced statistical manifold structure with proper Riemannian geometry
+"""
+    StatisticalManifold(points::Vector{Multivector{T}}, metric_function; connection_type=:levi_civita, …)
+
+A Riemannian manifold defined by a `metric_function` `p -> G(p)` (a positive-definite
+metric in local chart coordinates), sampled at `points`. Supports Christoffel symbols
+([`compute_christoffel_symbols`](@ref)), geodesics ([`geodesic`](@ref)), exp/log maps,
+[`parallel_transport`](@ref), [`distance`](@ref), and [`sectional_curvature`](@ref).
+For data-driven use, [`data_to_statistical_manifold`](@ref) builds one from a matrix.
+
+!!! note
+    The log-map and parallel transport are first-order numerical approximations —
+    see the Status section of the README.
+"""
 struct StatisticalManifold{T}
     points::Vector{Multivector{T}}
     metric_function::Function  # Function that computes metric at any point
@@ -681,6 +694,13 @@ function logarithmic_map_shooting(manifold::StatisticalManifold{N},
 end
 
 # ENHANCED: Exact parallel transport using connection coefficients
+"""
+    parallel_transport(M::StatisticalManifold, start_point, end_point, vector; num_steps=50) -> Multivector
+
+Parallel-transport a tangent `vector` from `start_point` to `end_point` along the
+connecting geodesic, integrating `DV/dt = −Γⁱⱼₖ Vʲ ẋᵏ`. First-order numerical
+approximation (see the README Status section).
+"""
 function parallel_transport(manifold::StatisticalManifold{N},
                             start_point::Multivector{N},
                             end_point::Multivector{N},
@@ -820,6 +840,12 @@ end
 # The Riemann tensor is built from the Christoffel symbols and their coordinate
 # derivatives (central finite differences), so this is a genuine curvature — the
 # previous version computed the denominator then unconditionally returned 0.0.
+"""
+    sectional_curvature(M::StatisticalManifold, point, u, v) -> Float64
+
+Sectional curvature of `M` at `point` in the plane spanned by tangent vectors `u` and
+`v`. For a sphere of radius `r` this returns `1/r²` (the tested reference case).
+"""
 function sectional_curvature(manifold::StatisticalManifold{N},
                             point::Multivector{N},
                             u::Multivector{N},

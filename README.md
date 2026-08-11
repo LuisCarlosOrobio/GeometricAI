@@ -3,10 +3,13 @@
 [![CI](https://github.com/LuisCarlosOrobio/GeometricAI/actions/workflows/CI.yml/badge.svg)](https://github.com/LuisCarlosOrobio/GeometricAI/actions/workflows/CI.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A from-scratch **geometric machine-learning** library in Julia: geometric algebra
+A **geometric machine-learning** library in Julia: geometric algebra
 (Clifford Cl(3,0)), Lie groups (SO(3)/SE(3)), Riemannian manifolds, intrinsic
 manifold learning, and neural/optimization primitives that respect the geometry of
-the data — not just its coordinates.
+the data — not just its coordinates. It is written from scratch on purpose — as a
+didactic exercise and as a self-contained engine for a VR system — so it carries
+almost no dependencies. It is *not* a replacement for Julia's established manifold
+and geometric-algebra packages; see [Relation to other packages](#relation-to-other-packages).
 
 The goal is *geometric AI in the intrinsic sense*: represent data by its own curved
 geometry (geodesic distances, learned metrics), build models with genuinely
@@ -14,14 +17,39 @@ geometric structure (geometric-product layers, manifold optimization), and keep 
 math honest — every exported operation is tested against a known reference.
 
 > **Status: v0.1, research-grade.** The core (geometric algebra, SO(3)/SE(3),
-> geometric-product layer, intrinsic embeddings, Riemannian optimizer, curvature)
-> is verified by the test suite. Some pieces are explicitly experimental — see
+> geometric-product layer, intrinsic embeddings, Riemannian optimizer, curvature,
+> geodesics/distances) is verified by the 94-test suite. Some pieces are explicitly experimental — see
 > [Status](#status) before relying on them.
 
 <p align="center">
   <img src="assets/so3_geodesic.gif" width="45%" alt="SO(3) geodesic">
   <img src="assets/se3_geodesic.gif" width="45%" alt="SE(3) geodesic">
 </p>
+
+## Relation to other packages
+
+Julia already has a mature, well-engineered ecosystem for this mathematics: the
+JuliaManifolds stack — [Manifolds.jl](https://github.com/JuliaManifolds/Manifolds.jl),
+[ManifoldsBase.jl](https://github.com/JuliaManifolds/ManifoldsBase.jl),
+[LieGroups.jl](https://github.com/JuliaManifolds/LieGroups.jl), and
+[Manopt.jl](https://github.com/JuliaManifolds/Manopt.jl) — for manifolds, Lie groups,
+and Riemannian optimization;
+[GeometricMachineLearning.jl](https://github.com/JuliaGNI/GeometricMachineLearning.jl)
+for structure-preserving machine learning; and
+[Grassmann.jl](https://github.com/chakravala/Grassmann.jl),
+[Multivectors.jl](https://github.com/digitaldomain/Multivectors.jl),
+[CliffordAlgebras.jl](https://github.com/JuliaGeometricAlgebra/CliffordAlgebras.jl),
+and [CliffordNumbers.jl](https://github.com/Tortar/CliffordNumbers.jl) for
+geometric/Clifford algebra. GeometricAI does not aim to replace any of them — if you
+are doing production manifold optimization you should reach for the JuliaManifolds
+stack, which is far more general, better tested, and actively maintained. It was
+written from scratch as a didactic exercise and as a self-contained engine for the VR
+system described below, which is why it deliberately carries almost no dependencies.
+What differs here is scope rather than depth: it is one small package spanning Clifford
+algebra, Lie groups, intrinsic manifold learning, and Riemannian optimization together,
+whereas the ecosystem packages are specialized and interoperate through the shared
+`ManifoldsBase` interface. Treat it as a compact, self-contained take on these ideas,
+not as a production alternative to the specialized libraries.
 
 ## Features
 
@@ -117,17 +145,22 @@ n, b, history = optimize_hyperplane_normal(X, y, n0, b0; lr = 0.1, epochs = 300)
 
 ## Status
 
-**Verified (covered by the test suite):** geometric algebra, SO(3)/SE(3) exp·log and
-charts, `GeometricProductLayer` gradients, intrinsic embeddings, Riemannian
-optimization on the sphere, and sectional curvature.
+**Verified (covered by the 94-test suite):** geometric algebra, SO(3)/SE(3) exp·log
+and charts, `GeometricProductLayer` gradients, intrinsic embeddings, Riemannian
+optimization on the sphere, sectional curvature, and `geodesic`/`distance` on SO(3),
+SE(3), and `StatisticalManifold` (endpoints, symmetry, constant-speed geodesics, and
+Euclidean distance on a flat metric).
 
 **Experimental — use with care:**
 - `StatisticalManifold` log-map and parallel transport are numerical/first-order
-  approximations; accurate for small displacements and smooth metrics.
-- `GeometricNeuralNetwork.ManifoldLinearLayer` and the older `train_manifold_aware!`
-  loop are superseded by `GeometricProductLayer` + `RiemannianOptimization`.
+  approximations. `geodesic`/`distance` are now tested, but only on a flat metric —
+  accuracy on strongly curved metrics is not guaranteed, and `parallel_transport`
+  is not covered by the suite.
+- The older `GeometricNeuralNetwork` / `GeometricBackprop` layers (e.g.
+  `ManifoldLinearLayer`, `train_manifold_aware!`) are superseded by
+  `GeometricProductLayer` + `RiemannianOptimization`, and are no longer exported.
 - `GeometricOptimizers` contains additional retraction/Fisher code that is not part
-  of the tested path.
+  of the tested path, and is no longer exported.
 
 Contributions and issue reports are welcome.
 

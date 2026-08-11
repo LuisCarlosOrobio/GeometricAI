@@ -112,6 +112,13 @@ sphere_distance(p, q) = acos(clamp(dot(p, q), -1.0, 1.0))
 # Fréchet (Karcher) mean on a manifold: the point minimizing the sum of squared
 # geodesic distances, found by iterated tangent-averaging  μ ← exp_μ(mean_i log_μ(pᵢ)).
 # Given as (log_fn, exp_fn) so it works on any manifold.
+"""
+    frechet_mean(points, log_fn, exp_fn; iters=100, tol=1e-9, lr=1.0)
+
+The Fréchet (Karcher) mean of manifold `points` — the point minimising the sum of
+squared geodesic distances — found by Riemannian gradient descent. `log_fn(μ, p)`
+returns the tangent from `μ` to `p`, and `exp_fn(μ, v)` steps from `μ` along `v`.
+"""
 function frechet_mean(points::AbstractVector, log_fn, exp_fn; iters::Int=100, tol::Float64=1e-9, lr::Float64=1.0)
     isempty(points) && error("frechet_mean: no points")
     μ = copy(points[1])
@@ -154,6 +161,16 @@ end
 # `ops` supplies (proj, exp, transport, inner). Momentum is parallel-transported to
 # the new tangent space each step (set transport=false-style by passing an identity
 # transport to compare against naive projection).
+"""
+    riemannian_minimize(loss_egrad, p0, ops; lr=0.05, epochs=200, β1=0.9, β2=0.999, ε=1e-8) -> (p, history)
+
+Riemannian Adam: minimise a loss over a manifold, starting from `p0`. `loss_egrad(p)`
+returns `(loss, euclidean_gradient)`, and `ops` is a named tuple of manifold
+operations `(; exp, proj, inner, transport)` — retraction, tangent projection, inner
+product, and parallel transport. The Euclidean gradient is projected to the tangent
+space and momentum is parallel-transported between steps. Returns the final point and
+the per-epoch loss `history`.
+"""
 function riemannian_minimize(loss_egrad, p0, ops;
                              lr=0.05, β1=0.9, β2=0.999, ε=1e-8, epochs=200)
     p = copy(p0)
@@ -182,6 +199,20 @@ end
 # unit normal n on the sphere (+ Euclidean offset b), minimizing logistic loss on
 # labeled data. y ∈ {−1,+1}. Returns (n, b, loss_history). This is the "build then
 # train" step: the hand-placed normal n0 is refined on the manifold it lives on.
+"""
+    optimize_hyperplane_normal(X, y, n0, b0; lr=0.1, epochs=200, transport_momentum=true) -> (n, b, history)
+
+Fit a separating hyperplane `{x : ⟨n,x⟩ + b = 0}` to labelled data (`X` is `n×d`,
+rows = points; `y ∈ {−1, +1}`) by Riemannian optimization of the unit normal `n ∈ S²`
+(started from `n0`, offset `b0`). `n` stays exactly on the sphere and its momentum is
+parallel-transported between steps. Returns the fitted normal `n`, offset `b`, and the
+loss `history`.
+
+# Example
+```julia
+n, b, hist = optimize_hyperplane_normal(X, y, n0, b0; lr=0.1, epochs=300)
+```
+"""
 function optimize_hyperplane_normal(X::AbstractMatrix{<:Real}, y::AbstractVector{<:Real},
                                     n0::AbstractVector{<:Real}, b0::Real;
                                     lr::Float64=0.1, epochs::Int=200,
