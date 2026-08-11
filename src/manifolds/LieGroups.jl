@@ -576,6 +576,12 @@ end
 # ===== Coordinate Systems and Conversions =====
 
 # Convert axis-angle to SO(3)
+"""
+    rotation_from_axis_angle(axis::AbstractVector, angle::Float64) -> SO3
+
+The rotation of `angle` radians about the unit `axis`. Inverse of
+[`axis_angle_from_rotation`](@ref).
+"""
 function rotation_from_axis_angle(axis::AbstractVector, angle::Float64)
     if length(axis) != 3
         throw(DimensionMismatch("Axis must be a 3D vector"))
@@ -586,6 +592,12 @@ function rotation_from_axis_angle(axis::AbstractVector, angle::Float64)
 end
 
 # Convert SO(3) to axis-angle
+"""
+    axis_angle_from_rotation(R::SO3) -> (axis, angle)
+
+The axis–angle of `R`: a unit `axis` and rotation `angle` in radians. Inverse of
+[`rotation_from_axis_angle`](@ref).
+"""
 function axis_angle_from_rotation(R::SO3)
     ω = log(R)
     
@@ -600,6 +612,12 @@ function axis_angle_from_rotation(R::SO3)
 end
 
 # Convert Euler angles (ZYX convention) to SO(3)
+"""
+    rotation_from_euler_zyx(φ, θ, ψ) -> SO3
+
+The rotation from ZYX Euler angles — roll `φ`, pitch `θ`, yaw `ψ` (radians). Inverse
+of [`euler_zyx_from_rotation`](@ref).
+"""
 function rotation_from_euler_zyx(φ::Float64, θ::Float64, ψ::Float64)
     # φ (roll), θ (pitch), ψ (yaw)
     R_z = [cos(ψ) -sin(ψ) 0; sin(ψ) cos(ψ) 0; 0 0 1]
@@ -611,6 +629,12 @@ function rotation_from_euler_zyx(φ::Float64, θ::Float64, ψ::Float64)
 end
 
 # Convert SO(3) to Euler angles (ZYX convention)
+"""
+    euler_zyx_from_rotation(R::SO3) -> (φ, θ, ψ)
+
+The ZYX Euler angles (roll `φ`, pitch `θ`, yaw `ψ`, in radians) of `R`. Inverse of
+[`rotation_from_euler_zyx`](@ref).
+"""
 function euler_zyx_from_rotation(R::SO3)
     # Extract angles from rotation matrix
     r = R.matrix
@@ -638,6 +662,17 @@ function euler_zyx_from_rotation(R::SO3)
 end
 
 # Convert quaternion to SO(3)
+"""
+    rotation_from_quaternion(q::AbstractVector) -> SO3
+
+The rotation from a unit quaternion `q = [x, y, z, w]` (vector part first, scalar
+last). Inverse of [`quaternion_from_rotation`](@ref).
+
+# Example
+```julia
+rotation_from_quaternion([0, 0, sin(π/4), cos(π/4)])   # 90° about +z
+```
+"""
 function rotation_from_quaternion(q::AbstractVector)
     if length(q) != 4
         throw(DimensionMismatch("Quaternion must have 4 components"))
@@ -665,6 +700,12 @@ function rotation_from_quaternion(q::AbstractVector)
 end
 
 # Convert SO(3) to quaternion
+"""
+    quaternion_from_rotation(R::SO3) -> Vector
+
+The unit quaternion `[x, y, z, w]` of `R` (vector part first, scalar last). Inverse of
+[`rotation_from_quaternion`](@ref).
+"""
 function quaternion_from_rotation(R::SO3)
     r = R.matrix
     

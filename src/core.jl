@@ -90,6 +90,11 @@ function subscript_indices(index::Int, dimension::Int)
 end
 
 # Create scalar multivector with validation
+"""
+    scalar(value::Real, dimension::Int) -> Multivector
+
+The grade-0 (scalar) multivector `value` in Cl(dimension,0).
+"""
 function scalar(value::Real, dimension::Int)
     if !isfinite(value)
         error("Scalar value must be finite")
@@ -104,6 +109,17 @@ function scalar(value::Real, dimension::Int)
 end
 
 # Create vector multivector with validation
+"""
+    vector(values::Vector{Float64}) -> Multivector
+
+The grade-1 (vector) multivector with components `values`, in Cl(N,0) where
+`N = length(values)`; `values[k]` becomes the `eₖ` coordinate.
+
+# Example
+```julia
+vector([1.0, 0.0, 0.0])   # e₁ in Cl(3,0)
+```
+"""
 function vector(values::Vector{Float64})
     if any(!isfinite(v) for v in values)
         error("Vector components must be finite")
@@ -124,6 +140,12 @@ function vector(values::Vector{Float64})
 end
 
 # FIXED: Proper symmetric inner product
+"""
+    inner_product(a::Multivector{N}, b::Multivector{N}) -> Multivector{N}
+
+The inner (dot) product — the grade-lowering, symmetric counterpart of the
+[`wedge_product`](@ref) within the [`geometric_product`](@ref).
+"""
 function inner_product(a::Multivector{N}, b::Multivector{N}) where N
     # Symmetric inner product: ⟨a,b⟩ = scalar_part((a† * b + b† * a) / 2)
     # where † denotes reversion
@@ -340,6 +362,11 @@ function magnitude_squared(mv::Multivector{N}) where N
 end
 
 # Safe magnitude function with multiple fallbacks
+"""
+    magnitude(mv::Multivector{N}) -> Float64
+
+The magnitude (norm) `√⟨mv, mv⟩` of a multivector. See [`normalize_multivector`](@ref).
+"""
 function magnitude(mv::Multivector{N}) where N
     try
         mag_sq = magnitude_squared(mv)
@@ -363,6 +390,11 @@ function magnitude(mv::Multivector{N}) where N
 end
 
 # ENHANCED: Robust normalization
+"""
+    normalize_multivector(mv::Multivector{N}) -> Multivector{N}
+
+`mv` rescaled to unit [`magnitude`](@ref) (e.g. to normalise a rotor).
+"""
 function normalize_multivector(mv::Multivector{N}) where N
     mag = magnitude(mv)
     
@@ -402,6 +434,12 @@ function reverse(mv::Multivector{N}) where N
 end
 
 # Grade extraction (unchanged)
+"""
+    grade(mv::Multivector{N}, k::Int) -> Multivector{N}
+
+The grade-`k` part of `mv`: a copy keeping only the blades of grade `k` (`k=1`
+extracts the vector part, `k=2` the bivector part, …) and zeroing the rest.
+"""
 function grade(mv::Multivector{N}, k::Int) where N
     if k < 0 || k > N
         return Multivector(N, zeros(2^N))
