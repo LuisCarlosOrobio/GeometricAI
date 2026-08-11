@@ -6,6 +6,12 @@ using Plots
 using LinearAlgebra
 
 # Visualize a multivector as geometric objects
+"""
+    visualize_multivector(mv::Multivector{N}; title="Multivector Visualization")
+
+Plot a multivector's grade structure (scalar / vector / bivector / … components)
+with Plots.jl. Returns the plot object.
+"""
 function visualize_multivector(mv::Multivector{N}; title="Multivector Visualization") where N
     if N != 3
         error("Visualization currently only supports 3D multivectors")
@@ -99,6 +105,12 @@ function plot_plane!(plt, normal, scale, color, label)
 end
 
 # Visualize transformation of a vector by a rotor (simplified for 2D/3D plotting)
+"""
+    visualize_rotation(v::Multivector{3}, rotor::Multivector{3})
+
+Plot the action of a `rotor` on a vector `v` in Cl(3,0) — the original and rotated
+vectors — with Plots.jl. Returns the plot object.
+"""
 function visualize_rotation(v::Multivector{3}, rotor::Multivector{3})
     # Apply rotation: v' = R v ~R
     rotated_v = geometric_product(geometric_product(rotor, v), reverse(rotor))

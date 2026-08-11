@@ -154,6 +154,13 @@ function classical_mds(D::Matrix{Float64}, d::Int)
 end
 
 # Isomap embedding of X (rows = points) into d dims.
+"""
+    isomap(X; k=10, d=3) -> Matrix
+
+Isomap embedding of the `n×D` matrix `X` into `d` dimensions: preserves geodesic
+distances estimated on a `k`-nearest-neighbour graph. The `:isomap` method of
+[`embed_intrinsic`](@ref).
+"""
 function isomap(X::AbstractMatrix{<:Real}; k::Int=10, d::Int=3)
     D = pairwise_distances(X)
     G = knn_graph(D, k)
@@ -162,6 +169,12 @@ function isomap(X::AbstractMatrix{<:Real}; k::Int=10, d::Int=3)
 end
 
 # Linear PCA embedding (baseline / fallback).
+"""
+    pca_embed(X; d=3) -> Matrix
+
+Plain linear PCA embedding of `X` into `d` dimensions — the flat-space baseline to
+compare against [`isomap`](@ref) / [`diffusion_map`](@ref).
+"""
 function pca_embed(X::AbstractMatrix{<:Real}; d::Int=3)
     n = size(X, 1)
     Xc = X .- sum(X, dims=1) ./ n
@@ -172,6 +185,13 @@ function pca_embed(X::AbstractMatrix{<:Real}; d::Int=3)
 end
 
 # Diffusion-map embedding of X into d dims (t = diffusion time).
+"""
+    diffusion_map(X; k=10, d=3, t=1.0) -> Matrix
+
+Diffusion-map embedding of `X` into `d` dimensions, using a `k`-nearest-neighbour
+diffusion kernel run for diffusion time `t`. The `:diffusion` method of
+[`embed_intrinsic`](@ref).
+"""
 function diffusion_map(X::AbstractMatrix{<:Real}; k::Int=10, d::Int=3, t::Real=1.0)
     D = pairwise_distances(X)
     n = size(D, 1)
@@ -202,6 +222,19 @@ end
 
 # Dispatcher. method ∈ {:isomap, :diffusion, :pca}. Falls back to PCA when there
 # are too few points for a meaningful neighborhood graph.
+"""
+    embed_intrinsic(X; method=:isomap, k=10, d=3) -> Matrix
+
+Embed the rows of the `n×D` data matrix `X` into `d` dimensions, preserving the data's
+*intrinsic* geometry rather than its ambient coordinates. `method`: `:isomap`
+(geodesic-distance preserving, via a `k`-nearest-neighbour graph), `:diffusion`
+(diffusion maps), or `:pca` (plain linear PCA, for comparison). Returns an `n×d` matrix.
+
+# Example
+```julia
+Y = embed_intrinsic(X; method=:isomap, k=10, d=3)   # unrolls a Swiss roll that PCA tangles
+```
+"""
 function embed_intrinsic(X::AbstractMatrix{<:Real}; method::Symbol=:isomap, k::Int=10, d::Int=3)
     n = size(X, 1)
     (method == :pca || n < 4) && return pca_embed(X; d=d)
@@ -215,6 +248,13 @@ end
 # covariance)^{-1}: it shrinks nuisance directions (large within-class variance)
 # and amplifies class-separating directions (small within-class variance), so
 # low-variance-but-discriminative structure survives dimensionality reduction. ---
+"""
+    learn_metric(X, labels; reg=1e-3) -> Matrix
+
+Learn a supervised (Relevant Component Analysis) metric from labelled data: a `D×D`
+transform that shrinks within-class variation so class-discriminative directions
+survive dimensionality reduction. Used by [`embed_supervised`](@ref).
+"""
 function learn_metric(X::AbstractMatrix{<:Real}, labels::AbstractVector{<:Integer}; reg::Float64=1e-3)
     n, d = size(X)
     C = zeros(d, d)
@@ -246,6 +286,13 @@ end
 whiten(X::AbstractMatrix{<:Real}, M::AbstractMatrix{<:Real}) = X * metric_sqrt(M)
 
 # Supervised intrinsic embedding: learn the metric from labels, whiten, then embed.
+"""
+    embed_supervised(X, labels; method=:isomap, k=10, d=3) -> Matrix
+
+Supervised intrinsic embedding: learn a metric from `labels` ([`learn_metric`](@ref)),
+then embed `X` under that metric so class structure is preserved even in
+low-variance directions. Supervised companion to [`embed_intrinsic`](@ref).
+"""
 function embed_supervised(X::AbstractMatrix{<:Real}, labels::AbstractVector{<:Integer};
                           method::Symbol=:isomap, k::Int=10, d::Int=3, reg::Float64=1e-3)
     (isempty(labels) || length(labels) != size(X, 1) || length(unique(labels)) < 2) &&

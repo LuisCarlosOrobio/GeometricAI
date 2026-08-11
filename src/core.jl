@@ -4,6 +4,22 @@
 # shadow Base.reverse / conj / isapprox — callers use the plain Base names.
 import Base: reverse, conj, isapprox
 
+"""
+    Multivector{N}
+    Multivector(dimension::Int, components::Vector{Float64})
+
+Element of the geometric (Clifford) algebra Cl(N,0), Euclidean signature, stored as
+its `2^N` coordinates over the blade basis `{1, e₁, e₂, e₁e₂, …}`. The `eₖ`
+coordinate lives at index `2^(k-1)+1`. Build grade-0 / grade-1 elements with
+[`scalar`](@ref) / [`vector`](@ref); combine them with [`geometric_product`](@ref)
+and [`wedge_product`](@ref).
+
+# Example
+```julia
+e1 = vector([1.0, 0.0, 0.0])              # e₁ in Cl(3,0)
+geometric_product(e1, e1).components[1]   # e₁² = 1.0
+```
+"""
 struct Multivector{N}
     components::Vector{Float64}
     # Stores components for scalar, vectors, bivectors, etc.
@@ -74,6 +90,11 @@ function subscript_indices(index::Int, dimension::Int)
 end
 
 # Create scalar multivector with validation
+"""
+    scalar(value::Real, dimension::Int) -> Multivector
+
+The grade-0 (scalar) multivector `value` in Cl(dimension,0).
+"""
 function scalar(value::Real, dimension::Int)
     if !isfinite(value)
         error("Scalar value must be finite")
@@ -88,6 +109,17 @@ function scalar(value::Real, dimension::Int)
 end
 
 # Create vector multivector with validation
+"""
+    vector(values::Vector{Float64}) -> Multivector
+
+The grade-1 (vector) multivector with components `values`, in Cl(N,0) where
+`N = length(values)`; `values[k]` becomes the `eₖ` coordinate.
+
+# Example
+```julia
+vector([1.0, 0.0, 0.0])   # e₁ in Cl(3,0)
+```
+"""
 function vector(values::Vector{Float64})
     if any(!isfinite(v) for v in values)
         error("Vector components must be finite")
@@ -108,6 +140,12 @@ function vector(values::Vector{Float64})
 end
 
 # FIXED: Proper symmetric inner product
+"""
+    inner_product(a::Multivector{N}, b::Multivector{N}) -> Multivector{N}
+
+The inner (dot) product — the grade-lowering, symmetric counterpart of the
+[`wedge_product`](@ref) within the [`geometric_product`](@ref).
+"""
 function inner_product(a::Multivector{N}, b::Multivector{N}) where N
     # Symmetric inner product: ⟨a,b⟩ = scalar_part((a† * b + b† * a) / 2)
     # where † denotes reversion
@@ -159,6 +197,19 @@ function right_contraction(a::Multivector{N}, b::Multivector{N}) where N
 end
 
 # Geometric product - the fundamental operation (unchanged but with validation)
+"""
+    geometric_product(a::Multivector{N}, b::Multivector{N}) -> Multivector{N}
+
+The geometric (Clifford) product `a·b` — the associative product underlying rotors
+and the [`GeometricProductLayer`](@ref). For equal basis vectors `eₖ eₖ = 1`; for
+orthogonal ones it reduces to the [`wedge_product`](@ref).
+
+# Example
+```julia
+e1 = vector([1.0,0,0]); e2 = vector([0,1.0,0])
+geometric_product(e1, e2)   # bivector e₁e₂
+```
+"""
 function geometric_product(a::Multivector{N}, b::Multivector{N}) where N
     # Validate inputs
     if any(!isfinite(c) for c in a.components) || any(!isfinite(c) for c in b.components)
@@ -249,6 +300,17 @@ function bit_length(n::Int)
 end
 
 # Wedge product - outer product (unchanged but with validation)
+"""
+    wedge_product(a::Multivector{N}, b::Multivector{N}) -> Multivector{N}
+
+The exterior (outer) product `a ∧ b`: the grade-raising, antisymmetric part of the
+geometric product, with `eᵢ ∧ eⱼ = -eⱼ ∧ eᵢ` and `eᵢ ∧ eᵢ = 0`.
+
+# Example
+```julia
+wedge_product(vector([1.0,0,0]), vector([0,1.0,0]))   # bivector e₁e₂
+```
+"""
 function wedge_product(a::Multivector{N}, b::Multivector{N}) where N
     if any(!isfinite(c) for c in a.components) || any(!isfinite(c) for c in b.components)
         error("Multivector components must be finite")
@@ -300,6 +362,11 @@ function magnitude_squared(mv::Multivector{N}) where N
 end
 
 # Safe magnitude function with multiple fallbacks
+"""
+    magnitude(mv::Multivector{N}) -> Float64
+
+The magnitude (norm) `√⟨mv, mv⟩` of a multivector. See [`normalize_multivector`](@ref).
+"""
 function magnitude(mv::Multivector{N}) where N
     try
         mag_sq = magnitude_squared(mv)
@@ -323,6 +390,11 @@ function magnitude(mv::Multivector{N}) where N
 end
 
 # ENHANCED: Robust normalization
+"""
+    normalize_multivector(mv::Multivector{N}) -> Multivector{N}
+
+`mv` rescaled to unit [`magnitude`](@ref) (e.g. to normalise a rotor).
+"""
 function normalize_multivector(mv::Multivector{N}) where N
     mag = magnitude(mv)
     
@@ -362,6 +434,12 @@ function reverse(mv::Multivector{N}) where N
 end
 
 # Grade extraction (unchanged)
+"""
+    grade(mv::Multivector{N}, k::Int) -> Multivector{N}
+
+The grade-`k` part of `mv`: a copy keeping only the blades of grade `k` (`k=1`
+extracts the vector part, `k=2` the bivector part, …) and zeroing the rest.
+"""
 function grade(mv::Multivector{N}, k::Int) where N
     if k < 0 || k > N
         return Multivector(N, zeros(2^N))
